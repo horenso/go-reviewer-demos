@@ -3,10 +3,21 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f6f2e9;color:#242b27;font:17px/1.5 system-ui,sans-serif}main{max-width:980px;margin:auto;padding:28px 18px 36px}header{margin-bottom:20px}.tag{color:#4b6559;font-size:.75rem;letter-spacing:.15em;font-weight:750;text-transform:uppercase}h1{font-size:clamp(2rem,7vw,3.8rem);line-height:1;margin:7px 0 12px;letter-spacing:-.04em}p{margin:.5rem 0}.layout{display:grid;grid-template-columns:1fr .95fr;gap:24px;align-items:start}.view{min-width:0}svg{display:block;width:100%;height:auto;max-height:58vh}svg text{font:500 13px system-ui;fill:#513622}svg [role=button]{cursor:pointer}svg [role=button]:focus-visible{outline:2px solid #222;outline-offset:3px}.panel{padding:18px;border:1px solid #d5cdbf;border-radius:16px;background:#fffdf8}h2{font-size:1.35rem;margin:0}.controls{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}button{font:inherit;font-size:.88rem;padding:.45rem .68rem;border:1px solid #aaaea6;border-radius:9px;background:#fffdf8;color:#202720;cursor:pointer}button[aria-pressed=true]{background:#e2ece4;border-color:#416753;font-weight:720}button:disabled{opacity:.42;cursor:default}button:focus-visible{outline:3px solid #345f8a;outline-offset:2px}small,.subtle{color:#525c53}.line{background:#f0ede5;border-radius:8px;padding:8px 10px;font:600 .85rem ui-monospace,monospace}.step{display:flex;align-items:center;gap:8px;flex-wrap:wrap}#note{min-height:3em}footer{margin-top:16px}@media(max-width:680px){main{padding-top:18px}.layout{grid-template-columns:1fr;gap:12px}svg{max-height:none}.panel{padding:14px}}
 </style></head>
-<body><main><header><div class="tag">Go research prototype · 01</div><h1>Aji Map</h1><p>Click a marked point to see what changes the cut and what the cut changes elsewhere.</p></header>
+<body><main><header><div class="tag">Go research prototype · 01</div><h1>Aji Map</h1><p>Click a marked point to see what changes the cut and what the cut changes elsewhere.</p><p><a href="#game-replay">Jump to SGF replay</a></p></header>
 <div class="layout"><div class="view"><svg id="board" viewBox="0 0 432 432" aria-label="Interactive nine by nine Go board"></svg><div id="features" class="controls" aria-label="Board relationships"><button data-feature="enable">C5 · Enables</button><button data-feature="cut">D4 · Cut</button><button data-feature="outside">G6 · Outside choice</button></div></div>
 <section class="panel" aria-label="Branch inspector"><h2 id="title"></h2><p id="question"></p><div id="branches" class="controls" aria-label="Variation"></div><p id="sequence" class="line"></p><p id="note" aria-live="polite"></p><div class="step"><button id="prev">Back</button><span id="count" aria-label="Variation step"></span><button id="next">Next move</button><button id="reset">Reset</button></div></section></div>
-<footer><small>Hand-curated position and variations. The board verifies the moves and captures; this is not live KataGo analysis or a claim about the best whole-board move.</small></footer>
+<section id="game-replay" class="panel" style="margin-top:24px" aria-label="SGF replay">
+<h2>Replay a game</h2><p>Open an SGF from your device. It stays in this browser.</p>
+<label for="sgf-file">Choose an SGF</label> <input type="file" id="sgf-file" accept=".sgf,application/x-go-sgf">
+<h3>Sample games</h3><div class="controls"><button id="sample-pro">Random 2026 pro game</button><button id="sample-kgs">Random KGS game</button></div>
+<label for="sgf-sample">Or pick a game</label> <select id="sgf-sample"><option value="">Select a sample game</option></select>
+<p id="sample-info" hidden><a id="sample-download" target="_blank" rel="noopener noreferrer">Download this SGF</a>, then choose it above. The archive hosts don’t allow this page to load the file directly.</p>
+<p id="sgf-status" aria-live="polite"></p>
+<div id="sgf-view" hidden><h3 id="sgf-title"></h3><span id="sgf-meta"></span>
+<svg id="sgf-board" role="img" aria-label="SGF Go board"></svg>
+<div class="step"><button id="sgf-back">Back</button><button id="sgf-next">Next move</button><input id="sgf-slider" type="range" min="0" value="0" aria-label="Go to move"><span id="sgf-count" aria-live="polite"></span></div>
+<p class="subtle">First game and main line only. Replay only, with no KataGo analysis or aji overlay.</p></div>
+</section><footer><small>Hand-curated position and variations. The board verifies the moves and captures; this is not live KataGo analysis or a claim about the best whole-board move.</small></footer>
 </main><script>(() => {
   var __create = Object.create;
   var __defProp = Object.defineProperty;
@@ -313,6 +324,105 @@
     return board;
   }
 
+  // src/sgf.js
+  var import_go_board2 = __toESM(require_main(), 1);
+  function mainLine(text) {
+    let i = 0, depth = 0, nodes = [], node;
+    const white = () => {
+      while (/\s/.test(text[i] || "")) i++;
+    };
+    const error = () => {
+      throw Error("The SGF is incomplete or malformed.");
+    };
+    white();
+    if (text[i] !== "(") error();
+    while (i < text.length) {
+      white();
+      const c = text[i++];
+      if (c === "(") depth++;
+      else if (c === ")") {
+        depth--;
+        if (depth < 0) error();
+        return nodes;
+      } else if (c === ";") {
+        node = { data: /* @__PURE__ */ Object.create(null) };
+        nodes.push(node);
+        if (nodes.length > 2e3) throw Error("This record exceeds the 2,000 position limit.");
+      } else if (/[A-Z]/.test(c || "")) {
+        const start = i - 1;
+        while (/[A-Z]/.test(text[i] || "")) i++;
+        const key = text.slice(start, i);
+        white();
+        if (!node || text[i] !== "[") error();
+        const values = [];
+        while (text[i] === "[") {
+          i++;
+          let val = "", closed = false;
+          while (i < text.length) {
+            let ch = text[i++];
+            if (ch === "]") {
+              closed = true;
+              break;
+            }
+            if (ch === "\\") {
+              ch = text[i++];
+              if (ch === "\r" || ch === "\n") {
+                if (ch === "\r" && text[i] === "\n") i++;
+                continue;
+              }
+            }
+            val += ch;
+          }
+          if (!closed) error();
+          values.push(val);
+          white();
+        }
+        node.data[key] = (node.data[key] || []).concat(values);
+      } else error();
+    }
+    error();
+  }
+  var axis = "abcdefghijklmnopqrs";
+  function readSgf(raw) {
+    if (!raw.trimStart().startsWith("(")) throw Error("This is not an SGF game record.");
+    const nodes = mainLine(raw);
+    const root = nodes[0];
+    if (!root || root.data.GM?.[0] && root.data.GM[0] !== "1") throw Error("No Go game found.");
+    const [w, h = w] = (root.data.SZ?.[0] ?? "19").split(":").map(Number);
+    if (![w, h].every((n) => Number.isInteger(n) && n >= 2 && n <= 19)) throw Error("This viewer supports boards from 2\xD72 to 19\xD719.");
+    const title = [root.data.PB?.[0] || "Black", root.data.PW?.[0] || "White"].join(" vs ");
+    const frames = [];
+    let board = import_go_board2.default.fromDimensions(w, h), moves = 0;
+    const point2 = (s) => {
+      const p = [...s].map((c) => axis.indexOf(c));
+      if (p.length !== 2 || p[0] < 0 || p[0] >= w || p[1] < 0 || p[1] >= h) throw Error("Invalid board coordinate: " + s);
+      return p;
+    };
+    if (root.data.B || root.data.W) frames.push({ board, moves: 0 });
+    for (const node of nodes) {
+      const d = node.data;
+      let last = null, pass = false, color = null;
+      if (d.AB || d.AW || d.AE) {
+        board = board.clone();
+        for (const [k2, v] of [["AE", 0], ["AB", 1], ["AW", -1]]) for (const s of d[k2] || []) {
+          const [a, b = a] = s.split(":").map(point2);
+          for (let x = a[0]; x <= b[0]; x++) for (let y = a[1]; y <= b[1]; y++) board.set([x, y], v);
+        }
+      }
+      const k = d.B ? "B" : d.W ? "W" : null;
+      if (k) {
+        color = k;
+        moves++;
+        pass = d[k][0] === "" || d[k][0] === "tt";
+        last = pass ? null : point2(d[k][0]);
+        board = board.makeMove(k === "B" ? 1 : -1, last || [-1, -1], { preventOverwrite: true });
+      }
+      if (!frames.length || k || d.AB || d.AW || d.AE) frames.push({ board, moves, last, pass, color });
+      if (frames.length > 2e3) throw Error("This record exceeds the 2,000 position limit.");
+    }
+    return { w, h, title, frames, date: root.data.DT?.[0], event: root.data.EV?.[0] };
+  }
+
   // src/app.js
   var $ = (selector) => document.querySelector(selector);
   var active = "cut";
@@ -327,7 +437,7 @@
   }
   function render() {
     const item = cases[active], current = item.lines[branch], sequence = current.moves.slice(0, step);
-    const position = replay(sequence);
+    const position2 = replay(sequence);
     let svg = '<rect x="0" y="0" width="432" height="432" rx="18" fill="#edc58b"/>';
     for (let n = 0; n < size; n++) {
       const p = 40 + 44 * n;
@@ -340,7 +450,7 @@
     }
     svg += link("C5", "D4", colors.enable, 12) + link("D4", "G6", colors.outside, 18);
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-      const sign = position.get([x, y]);
+      const sign = position2.get([x, y]);
       if (!sign) continue;
       svg += '<circle cx="' + (40 + x * 44) + '" cy="' + (40 + y * 44) + '" r="18" fill="' + (sign === 1 ? "#262626" : "#fff9ef") + '" stroke="' + (sign === 1 ? "#111" : "#8c7764") + '" stroke-width="1.5"/>';
     }
@@ -410,6 +520,122 @@
     render();
   };
   render();
+  var svgNS = "http://www.w3.org/2000/svg";
+  var game;
+  var position = 0;
+  var request = 0;
+  function drawGame() {
+    const { w, h, title, frames, date, event } = game;
+    const { board, moves, last, pass, color } = frames[position];
+    const svg = $("#sgf-board");
+    const g = 31, margin = 29, width = (w - 1) * g + margin * 2, height = (h - 1) * g + margin * 2;
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    const el = (name, attrs, content) => {
+      const n = document.createElementNS(svgNS, name);
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+      if (content) n.textContent = content;
+      svg.append(n);
+    };
+    svg.replaceChildren();
+    el("rect", { width, height, rx: 14, fill: "#edc58b" });
+    for (let x = 0; x < w; x++) {
+      const p = margin + x * g;
+      el("line", { x1: p, x2: p, y1: margin, y2: height - margin, stroke: "#674a31" });
+      el("text", { x: p, y: 17, "text-anchor": "middle" }, "ABCDEFGHJKLMNOPQRST"[x]);
+    }
+    for (let y = 0; y < h; y++) {
+      const p = margin + y * g;
+      el("line", { x1: margin, x2: width - margin, y1: p, y2: p, stroke: "#674a31" });
+      el("text", { x: 17, y: p + 4, "text-anchor": "middle" }, String(h - y));
+      for (let x = 0; x < w; x++) {
+        const sign = board.get([x, y]);
+        const cx = margin + x * g;
+        if (sign) el("circle", { cx, cy: p, r: 13.8, fill: sign === 1 ? "#262626" : "#fff9ef", stroke: "#674a31" });
+        else if (w === h && (w === 19 && [3, 9, 15].includes(x) && [3, 9, 15].includes(y) || w === 9 && [[2, 2], [2, 6], [4, 4], [6, 2], [6, 6]].some(([a, b]) => x === a && y === b))) el("circle", { cx, cy: p, r: 2.3, fill: "#674a31" });
+        if (last?.[0] === x && last?.[1] === y) el("circle", { cx, cy: p, r: 4, fill: "#dc8035" });
+      }
+    }
+    $("#sgf-title").textContent = title;
+    $("#sgf-meta").textContent = [date, event].filter(Boolean).join(" \xB7 ");
+    $("#sgf-count").textContent = `Move ${moves} / ${frames.at(-1).moves}` + (pass ? ` \xB7 ${color === "B" ? "Black" : "White"} passes` : "");
+    $("#sgf-slider").max = frames.length - 1;
+    $("#sgf-slider").value = position;
+    $("#sgf-back").disabled = position === 0;
+    $("#sgf-next").disabled = position === frames.length - 1;
+    $("#sgf-view").hidden = false;
+  }
+  var loadGame = (text) => {
+    game = readSgf(text);
+    position = 0;
+    drawGame();
+  };
+  var fail = (err) => {
+    $("#sgf-status").textContent = err.message;
+  };
+  $("#sgf-file").onchange = async (e) => {
+    const id = ++request, file = e.target.files[0];
+    if (!file) return;
+    $("#sgf-status").textContent = "";
+    try {
+      if (file.size > 2e6) throw Error("Please choose an SGF under 2 MB.");
+      const data = await file.arrayBuffer();
+      let text = new TextDecoder().decode(data);
+      const enc = text.slice(0, 2e3).match(/\bCA\[([^\]]+)\]/i)?.[1];
+      if (enc) try {
+        text = new TextDecoder(enc).decode(data);
+      } catch {
+      }
+      if (id === request) loadGame(text);
+    } catch (err) {
+      if (id === request) fail(err);
+    }
+  };
+  $("#sgf-back").onclick = () => {
+    position--;
+    drawGame();
+  };
+  $("#sgf-next").onclick = () => {
+    position++;
+    drawGame();
+  };
+  $("#sgf-slider").oninput = (e) => {
+    position = Number(e.target.value);
+    drawGame();
+  };
+  var proBase = "https://keima.net/go/games/games/";
+  var kgsBase = "https://files.gokgs.com/games/";
+  var samples = {
+    pro: [
+      ...[1, 2, 3, 4, 5].map((round) => [`2026 Gosei \xB7 Iyama vs Sada \xB7 Game ${round}`, `${proBase}Gosei/Title/Gos-2026-${round}.sgf`]),
+      ...[5, 6, 7].map((round) => [`2026 Meijin \xB7 Shibano vs Ichiriki \xB7 Game ${round}`, `${proBase}Meijin/Title/Mei-2026-${round}.sgf`])
+    ],
+    kgs: [
+      ["KGS 2014 \xB7 fbp vs Star7d", `${kgsBase}2014/11/18/fbp-Star7d.sgf`],
+      ["KGS 2014 \xB7 GodofGo vs ZenBot3", `${kgsBase}2014/11/28/GodofGo-ZenBot3.sgf`]
+    ]
+  };
+  for (const [kind, games] of Object.entries(samples)) {
+    const group = document.createElement("optgroup");
+    group.label = kind === "pro" ? "2026 pro matches" : "KGS archive picks";
+    for (const [name, url] of games) {
+      const option = document.createElement("option");
+      option.textContent = name;
+      option.value = url;
+      group.append(option);
+    }
+    $("#sgf-sample").append(group);
+    $(`#sample-${kind}`).onclick = () => {
+      const others = games.filter(([, url]) => url !== $("#sgf-sample").value);
+      $("#sgf-sample").value = others[Math.floor(Math.random() * others.length)][1];
+      showSample();
+    };
+  }
+  function showSample() {
+    const url = $("#sgf-sample").value;
+    $("#sample-info").hidden = !url;
+    if (url) $("#sample-download").href = url;
+  }
+  $("#sgf-sample").onchange = showSample;
 })();
 </script><!-- @sabaki/go-board license
 MIT License
@@ -434,5 +660,4 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
--->
-</body></html>
+--></body></html>
