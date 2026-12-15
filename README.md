@@ -12,9 +12,9 @@ For both **Fox** and **OGS**, run the viewer with Python 3.9+ from this director
 python3 serve.py
 ```
 
-Open [the viewer](http://127.0.0.1:8765/). Under **Find a player’s games**, choose the server, enter an exact username and click **Find games**. Select a recent game to open it. The download link beside the game details saves the SGF for offline use. The KataGo launch command below also enables lookup.
+Open [the viewer](http://127.0.0.1:8765/). Under **Find a player’s games**, choose the server, enter an exact username and click **Find last 10 games**. Pick a game by date, players and board size to open it immediately. The download link beside the game details saves the SGF for offline use. The KataGo launch command below also enables lookup.
 
-Opening index.html directly supports OGS usernames and numeric Fox UIDs. Fox blocks browser requests to its username directory, so the local viewer forwards that lookup to Fox and returns only the UID. The browser requests game lists and records from the selected service. Only public records are accessible. OGS requests 25 recent finished games. Fox returns its latest page and may change its unofficial interface. Fox's KM[375] is converted to KM[7.5] for replay and download.
+Opening index.html directly supports OGS usernames and numeric Fox UIDs. Fox blocks browser requests to its username directory, so the local viewer forwards that lookup to Fox and returns only the UID. The browser requests game lists and records from the selected service. Only public records are accessible. The picker shows up to ten distinct games, newest first, from the latest results. Fox may change its unofficial interface. Fox's KM[375] is converted to KM[7.5] for replay and download.
 
 ## Uploaded games
 
