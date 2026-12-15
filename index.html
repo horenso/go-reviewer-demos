@@ -20,11 +20,10 @@
 <label for="sgf-file">Choose an SGF</label> <input type="file" id="sgf-file" accept=".sgf,application/x-go-sgf">
 <h3>Find a player’s games</h3>
 <form id="lookup" class="controls">
-<select id="provider" aria-label="Go server"><option>OGS</option><option>Fox</option><option>KGS</option></select>
+<select id="provider" aria-label="Go server"><option>OGS</option><option>Fox</option></select>
 <input id="player" aria-label="Username" placeholder="Username" required maxlength="80" spellcheck="false" autocapitalize="none" style="font:inherit;border:1px solid #aaaea6;border-radius:6px;padding:6px">
 <button>Find last 10 games</button>
 </form>
-<small id="kgs-help" hidden>For KGS history, run <code>python3 serve.py --kgs</code>, sign in at the terminal and open http://127.0.0.1:8765/. Random KGS samples work without sign-in.</small>
 <small id="fox-help" hidden>Fox username search needs the local viewer. Run <code>python3 serve.py</code> and open http://127.0.0.1:8765/ or enter a numeric Fox UID here.</small>
 <div id="search-status" class="subtle" role="status"></div>
 <div id="matches" role="group" aria-label="Recent games, newest first" hidden></div>
@@ -752,19 +751,7 @@
     return response;
   }
 
-  async function kgsRequest(fields) {
-    const response = await get("/kgs", {method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify(fields),signal:AbortSignal.timeout(60000)});
-    const result = await response.json();
-    if (result.error) throw Error(result.error);
-    return result;
-  }
-
   async function findGames(service, name) {
-    if (service==="KGS") {
-      const {games} = await kgsRequest({name});
-      return games.map((game,i)=>({...game,service,ended:-i}));
-    }
     if (service === "OGS") {
       const users = await (await get(ogs + "/players?" + new URLSearchParams({username:name}))).json();
       const user = users.results.find(u=>u.username.toLowerCase()===name.toLowerCase());
@@ -799,8 +786,6 @@
     matches.replaceChildren();
     matches.hidden = true;
     searchStatus.textContent = "";
-    $("#kgs-help").hidden = provider.value!=="KGS" || document.documentElement.hasAttribute("data-kgs");
-    $("#lookup button").disabled = !$("#kgs-help").hidden;
     $("#fox-help").hidden = directory || provider.value!=="Fox";
     player.placeholder = $("#fox-help").hidden ? "Username" : "Fox UID";
     player.setAttribute("aria-label",player.placeholder);
@@ -861,9 +846,7 @@
     searchStatus.textContent = "Opening game…";
     try {
       let text;
-      if (item.service==="KGS") {
-        text = (await kgsRequest({path:item.path})).sgf;
-      } else if (item.service==="Fox") {
+      if (item.service==="Fox") {
         const data = await (await get(fox+"?"+new URLSearchParams({chessid:item.id}))).json();
         if (!data.chess) throw Error("Fox did not return a public SGF.");
         text = data.chess.replace(/KM\[375\]/,"KM[7.5]");
@@ -879,7 +862,7 @@
       $("#sgf-file").value = "";
       changeMode($("#tab-replay"));
       download.href = URL.createObjectURL(new Blob([text],{type:"application/x-go-sgf"}));
-      download.download = item.service+"-"+item.id.replace(/[^a-zA-Z0-9_-]/g,"-")+".sgf";
+      download.download = item.service+"-"+item.id+".sgf";
       download.textContent = "Download "+download.download;
       download.hidden = false;
       $("#sgf-view").scrollIntoView({block:"start"});
