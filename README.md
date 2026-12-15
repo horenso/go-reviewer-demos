@@ -6,7 +6,7 @@ For **Aji**, choose **9×9 · Aji trigger**. Step through White C5, Black G6 and
 
 ## Uploaded games
 
-The standalone page supports main-line replay, liberties, captures, liberty-based strength and shared-liberty hints for possible cuts and connections. The latter two are prompts to read further. Archive links still require a manual download.
+The standalone page supports main-line replay, liberties, captures, liberty-based strength and shared-liberty hints for possible cuts and connections. The latter two are prompts to read further. Choose **Random 2026 pro game** or select a specific Gosei or Meijin match to replay it immediately. All eight records from [Keima](https://keima.net/go/games/) are bundled for offline use. Only KGS links require a manual download.
 
 For engine layers on your own SGFs, install Python 3.9+ and [KataGo](https://github.com/lightvector/KataGo/releases) with a compatible model and analysis config. Run from this directory, replacing the three paths as needed.
 
