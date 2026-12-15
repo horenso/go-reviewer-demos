@@ -10,12 +10,21 @@ from urllib.error import HTTPError
 
 import connectors
 import engine_setup
+import gpu
 
 ROOT = Path(__file__).resolve().parent
 ENGINE_LOCK = threading.Lock()
 
 
-def analyze(data, engine):
+def command_for(engine, device_option=None):
+    overrides = "reportAnalysisWinratesAs=BLACK,numAnalysisThreads=1"
+    if device_option:
+        overrides += "," + device_option
+    return [engine[0], "analysis", "-model", engine[1], "-config", engine[2],
+            "-override-config", overrides]
+
+
+def analyze(data, engine, worker=None):
     # Only accept board data. Engine flags and executable are local choices.
     query = {key: data[key] for key in (
         "initialPlayer", "initialStones", "moves", "boardXSize", "boardYSize",
@@ -24,17 +33,18 @@ def analyze(data, engine):
     query.update(id="viewer", maxVisits=64, includeOwnership=True,
                  includeOwnershipStdev=True, includePolicy=True,
                  analyzeTurns=list(range(max(0, size - 1), size + 1)))
-    command = [engine[0], "analysis", "-model", engine[1], "-config", engine[2],
-               "-override-config", "reportAnalysisWinratesAs=BLACK,numAnalysisThreads=1"]
-    result = subprocess.run(command, input=json.dumps(query) + "\n",
-                            text=True, stdout=subprocess.PIPE, timeout=180, check=True)
-    rows = {}
-    for line in result.stdout.splitlines():
-        row = json.loads(line)
-        if "error" in row:
-            raise ValueError(row["error"])
-        if "rootInfo" in row:
-            rows[row["turnNumber"]] = row
+    if worker:
+        rows = worker.run(query, timeout=180)
+    else:
+        result = subprocess.run(command_for(engine), input=json.dumps(query) + "\n",
+                                text=True, stdout=subprocess.PIPE, timeout=180, check=True)
+        rows = {}
+        for line in result.stdout.splitlines():
+            row = json.loads(line)
+            if "error" in row:
+                raise ValueError(row["error"])
+            if "rootInfo" in row:
+                rows[row["turnNumber"]] = row
     if sorted(rows) != query["analyzeTurns"]:
         raise ValueError("Incomplete KataGo response")
     return rows
@@ -65,6 +75,8 @@ class Viewer(BaseHTTPRequestHandler):
             return self.send_error(404)
         page = (ROOT / "index.html").read_bytes()
         flags = b" data-server" + (b" data-local" if self.server.engine else b"")
+        if self.server.worker:
+            flags += f' data-gpu="{self.server.backend}"'.encode()
         self.reply(page.replace(b'<html lang="en"', b'<html lang="en"' + flags), "text/html")
 
     def do_POST(self):
@@ -84,7 +96,7 @@ class Viewer(BaseHTTPRequestHandler):
                 result = connectors.record(data)
             elif self.path == "/api/analyze" and self.server.engine:
                 with ENGINE_LOCK:
-                    result = analyze(data, self.server.engine)
+                    result = analyze(data, self.server.engine, self.server.worker)
             else:
                 return self.json_reply({"error": "Service unavailable."}, 404)
         except HTTPError as error:
@@ -104,6 +116,8 @@ class Viewer(BaseHTTPRequestHandler):
 
 def make_server(port=8765, engine=None):
     server = ThreadingHTTPServer(("127.0.0.1", port), Viewer)
+    server.worker = None
+    server.backend = "custom" if engine else "CPU"
     server.engine = engine
     return server
 
@@ -112,14 +126,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--open", action="store_true", help="Open the viewer in a browser")
+    parser.add_argument("--gpu", nargs="?", const="opencl", choices=("opencl", "cuda"),
+                        help="Require a GPU and keep the model loaded (default GPU backend: OpenCL)")
+    parser.add_argument("--device", type=int, help="KataGo GPU index")
     parser.add_argument("--no-engine", action="store_true", help="Skip KataGo downloads and live analysis")
     parser.add_argument("engine", nargs="*", help="Optional KataGo executable, model and config")
     args = parser.parse_args()
     engine = args.engine
     settings = ROOT / "katago.local.json"
+    if args.device is not None and (not args.gpu or args.device < 0):
+        parser.error("--device requires --gpu and a nonnegative device index.")
+    if args.gpu and (args.no_engine or engine):
+        parser.error("--gpu selects a managed build. Omit --no-engine and custom paths.")
     if args.no_engine and engine:
         parser.error("--no-engine cannot be combined with engine paths.")
-    if not args.no_engine and not engine and settings.exists():
+    if not args.gpu and not args.no_engine and not engine and settings.exists():
         try:
             paths = json.loads(settings.read_text(encoding="utf-8"))
             engine = [paths[k] for k in ("executable", "model", "config")]
@@ -134,20 +155,38 @@ def main():
     except OSError as error:
         parser.error(f"{error}. Try --port 8766.")
     with server:
-        if not engine and not args.no_engine:
+        if args.gpu:
+            try:
+                device = gpu.select_device(args.gpu, args.device)
+                server.backend = f"{args.gpu.upper()} GPU {device}"
+                print(f"Starting {server.backend}. Initial tuning can take several minutes.", flush=True)
+                server.engine = engine_setup.ensure_engine(ROOT / ".katago", args.gpu)
+                option = f"{args.gpu}DeviceToUse={device}"
+                server.worker = gpu.Worker(command_for(server.engine, option))
+                server.worker.run(dict(id="warmup", boardXSize=19, boardYSize=19, moves=[],
+                                       rules="chinese", komi=7.5, maxVisits=8, analyzeTurns=[0]),
+                                  timeout=900)
+            except (KeyboardInterrupt, *engine_setup.SETUP_ERRORS) as error:
+                if server.worker:
+                    server.worker.close()
+                parser.error(f"{args.gpu} GPU startup failed: {error} Check GPU access and runtime libraries.")
+        elif not engine and not args.no_engine:
             try:
                 server.engine = engine_setup.ensure_engine(ROOT / ".katago")
             except engine_setup.SETUP_ERRORS as error:
                 print(f"KataGo unavailable ({error}). Starting in replay mode. "
                       "Restart to retry or set katago.local.json.", flush=True)
         url = f"http://127.0.0.1:{server.server_port}/"
-        print(f"Go Review  {url}  |  KataGo {'configured' if server.engine else 'practice data only'}  |  Ctrl+C to stop", flush=True)
+        print(f"Go Review  {url}  |  KataGo {server.backend if server.engine else 'practice data only'}  |  Ctrl+C to stop", flush=True)
         if args.open:
             webbrowser.open(url)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
+        finally:
+            if server.worker:
+                server.worker.close()
 
 
 if __name__ == "__main__":

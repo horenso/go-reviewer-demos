@@ -33,9 +33,24 @@ For **Aji**, choose **9×9 · Aji trigger**. Step through White C5, Black G6 and
 
 The standalone page supports main-line replay, liberties, captures, liberty-based strength and shared-liberty hints for possible cuts and connections. The latter two are prompts to read further. Choose **Random 2026 pro game** or select a specific Gosei or Meijin match to replay it immediately. All eight records from [Keima](https://keima.net/go/games/) are bundled for offline use. The two **Random KGS game** samples are also bundled for offline replay with chat comments removed. Original records are linked beside the picker.
 
+## GPU servers
+
+Pick one command for the server. Drivers and GPU runtime libraries must be installed on the host or available inside its container.
+
+| Launch | Requirements | Default device |
+| --- | --- | --- |
+| `python3 start.py --gpu cuda` | NVIDIA driver, CUDA 12.8 runtime including cuBLAS and cuDNN 9.8 | First visible CUDA device |
+| `python3 start.py --gpu opencl` | OpenCL ICD loader and a GPU driver exposing OpenCL, e.g. AMD, Intel or NVIDIA | First OpenCL GPU in KataGo device order |
+
+Use `--device 1` to select index 1. OpenCL indices include CPUs and accelerators in their numbering. Only GPU indices are accepted. The shorter `--gpu` selects OpenCL. For NVIDIA, check `nvidia-smi` and the installed CUDA libraries separately. A driver alone does not provide cuBLAS or cuDNN.
+
+GPU mode downloads its own verified build and the same small model used for development. It overrides `katago.local.json`. The app runs a 19×19 warm-up analysis before serving requests and exits on setup failure. Initial OpenCL tuning can take several minutes. Wait for the Go Review URL and check the backend and index in the terminal. The viewer repeats them under imported games. Click **Analyze position** to evaluate a position. Built-in games still use recorded data.
+
+One KataGo process keeps the GPU model loaded between requests. The server serializes analysis while other requests can proceed. Restart after a worker timeout or GPU failure. For different CUDA runtime versions or a custom model, use the manual paths below without `--gpu`.
+
 ## Local KataGo
 
-The first launch downloads the official [KataGo 1.16.5 Linux x64 Eigen build](https://github.com/lightvector/KataGo/releases/tag/v1.16.5) and [g170e b10 model](https://github.com/lightvector/KataGo/releases/tag/v1.3). The launcher checks both SHA-256 digests before extracting the AppImage, writes a two-thread CPU config and caches the result under the ignored `.katago/` directory. No GPU or FUSE is needed. The checkout needs write and execute permissions.
+With no engine flags, the first launch downloads the official [KataGo 1.16.5 Linux x64 Eigen build](https://github.com/lightvector/KataGo/releases/tag/v1.16.5) and [g170e b10 model](https://github.com/lightvector/KataGo/releases/tag/v1.3). The launcher checks both SHA-256 digests before extracting the AppImage, writes a two-thread CPU config and caches the result under the ignored `.katago/` directory. No GPU or FUSE is needed. The checkout needs write and execute permissions.
 
 For offline startup without a cached engine, use `python3 start.py --no-engine`. This also disables configured engines. If the automatic download fails, the server continues with replay and practice data. Restart to retry. Online game searches still require internet access.
 
@@ -47,7 +62,7 @@ To specify the paths for a single run instead, use
 python3 start.py /path/to/katago /path/to/model.bin.gz /path/to/analysis_example.cfg
 ```
 
-Click **Analyze position** below the board. The local process receives setup, moves through the selected position, player, board size, rules and komi. Each click starts a fresh engine and evaluates the selected and previous positions for Change. The app runs one analysis at a time with a three-minute timeout. Searches and downloads can proceed during analysis. Results stay in the current page until you switch games or reload.
+Click **Analyze position** below the board. The local process receives setup, moves through the selected position, player, board size, rules and komi. Each click evaluates the selected and previous positions for Change. The app runs one analysis at a time with a three-minute timeout. Searches and downloads can proceed during analysis. Results stay in the current page until you switch games or reload.
 
 Use a single root setup and ordinary alternating play. Later board edits or player overrides are unsupported for analysis. Missing RU and KM default to Chinese and 7.5. Unsupported SGF rules may cause an engine error. Check these settings before interpreting scores.
 

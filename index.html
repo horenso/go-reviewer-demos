@@ -549,7 +549,7 @@
     $("#analyze").disabled = !!game.busy;
     $("#source").textContent = game.error || (game.busy ? "Running KataGo locally…" :
       sample!=null ? "Recorded KataGo 1.16.5 · g170e b10 · Chinese · 7.5 komi" :
-      (local ? "Local KataGo · "+(root.RU?.[0]||"Chinese (default)")+" · komi "+(root.KM?.[0]??"7.5 (default)") :
+      (local ? "Local KataGo · "+(document.documentElement.dataset.gpu ? document.documentElement.dataset.gpu+" · " : "")+(root.RU?.[0]||"Chinese (default)")+" · komi "+(root.KM?.[0]??"7.5 (default)") :
       "KataGo is not configured. Practice games include recorded analysis."));
     const center = i => [margin+i%w*g,margin+Math.floor(i/w)*g];
     const ring = (i,stroke,r=14) => {
