@@ -1,5 +1,17 @@
 # Go Review guide
 
+## Linux server
+
+Run `python3 start.py` from the checkout on x86-64 Linux with glibc, Bash, Python 3.9+ and the standard venv module. The app uses the Python standard library. The browser can run on any platform. Use `--open` to launch a browser on a Linux desktop, or `--port 8766` to change the listening port.
+
+For a headless server, keep the app running there. On your own computer, open an SSH tunnel, substituting your login and host.
+
+```sh
+ssh -N -L 8765:127.0.0.1:8765 user@server
+```
+
+Keep the tunnel open and visit [the viewer](http://127.0.0.1:8765/). The server binds to loopback only. Directly opening index.html still allows offline replay and practice games.
+
 ## Find a player’s last ten games
 
 Choose a server, enter the player to look up and click **Find last 10 games**. Select a game to replay it. The download link beside the game details saves its SGF. The picker shows up to ten distinct recent records, newest first.
@@ -21,9 +33,13 @@ For **Aji**, choose **9×9 · Aji trigger**. Step through White C5, Black G6 and
 
 The standalone page supports main-line replay, liberties, captures, liberty-based strength and shared-liberty hints for possible cuts and connections. The latter two are prompts to read further. Choose **Random 2026 pro game** or select a specific Gosei or Meijin match to replay it immediately. All eight records from [Keima](https://keima.net/go/games/) are bundled for offline use. The two **Random KGS game** samples are also bundled for offline replay with chat comments removed. Original records are linked beside the picker.
 
-## Optional local KataGo
+## Local KataGo
 
-For live analysis of imported games, install [KataGo](https://github.com/lightvector/KataGo/releases) with a compatible model and analysis config. Copy `katago.example.json` to `katago.local.json` beside `serve.py` and edit the three values. Use absolute paths or a KataGo command on PATH. On Windows use forward slashes in JSON paths. Restart with the same command. Git ignores the local settings.
+The first launch downloads the official [KataGo 1.16.5 Linux x64 Eigen build](https://github.com/lightvector/KataGo/releases/tag/v1.16.5) and [g170e b10 model](https://github.com/lightvector/KataGo/releases/tag/v1.3). The launcher checks both SHA-256 digests before extracting the AppImage, writes a two-thread CPU config and caches the result under the ignored `.katago/` directory. No GPU or FUSE is needed. The checkout needs write and execute permissions.
+
+For offline startup without a cached engine, use `python3 start.py --no-engine`. This also disables configured engines. If the automatic download fails, the server continues with replay and practice data. Restart to retry. Online game searches still require internet access.
+
+To use another engine or stronger model, copy `katago.example.json` to `katago.local.json` beside `serve.py` and edit the three values. Use absolute paths or a KataGo command on PATH. This overrides automatic setup. Git ignores the local settings.
 
 To specify the paths for a single run instead, use
 
@@ -43,4 +59,4 @@ See the [visualization guide](https://github.com/horenso/go-reviewer-research/bl
 
 ## Development
 
-`serve.py` serves the viewer and three same-origin JSON POST endpoints. `/api/games` lists recent games, `/api/sgf` retrieves a record and `/api/analyze` runs when an engine is configured. `connectors.py` normalizes provider results and `kgs.py` handles KGS sessions. Run `.venv/bin/python -m unittest` on macOS or Linux for offline tests with simulated upstream responses.
+`serve.py` serves the viewer and three same-origin JSON POST endpoints. `/api/games` lists recent games, `/api/sgf` retrieves a record and `/api/analyze` runs when an engine is configured. `connectors.py` normalizes provider results and `kgs.py` handles KGS sessions. Run `.venv/bin/python -m unittest` on Linux for offline tests with simulated upstream responses.

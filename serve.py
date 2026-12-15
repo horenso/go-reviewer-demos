@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 
 import connectors
+import engine_setup
 
 ROOT = Path(__file__).resolve().parent
 ENGINE_LOCK = threading.Lock()
@@ -111,11 +112,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--open", action="store_true", help="Open the viewer in a browser")
+    parser.add_argument("--no-engine", action="store_true", help="Skip KataGo downloads and live analysis")
     parser.add_argument("engine", nargs="*", help="Optional KataGo executable, model and config")
     args = parser.parse_args()
     engine = args.engine
     settings = ROOT / "katago.local.json"
-    if not engine and settings.exists():
+    if args.no_engine and engine:
+        parser.error("--no-engine cannot be combined with engine paths.")
+    if not args.no_engine and not engine and settings.exists():
         try:
             paths = json.loads(settings.read_text(encoding="utf-8"))
             engine = [paths[k] for k in ("executable", "model", "config")]
@@ -130,8 +134,14 @@ def main():
     except OSError as error:
         parser.error(f"{error}. Try --port 8766.")
     with server:
+        if not engine and not args.no_engine:
+            try:
+                server.engine = engine_setup.ensure_engine(ROOT / ".katago")
+            except engine_setup.SETUP_ERRORS as error:
+                print(f"KataGo unavailable ({error}). Starting in replay mode. "
+                      "Restart to retry or set katago.local.json.", flush=True)
         url = f"http://127.0.0.1:{server.server_port}/"
-        print(f"Go Review  {url}  |  KataGo {'configured' if engine else 'practice data only'}  |  Ctrl+C to stop", flush=True)
+        print(f"Go Review  {url}  |  KataGo {'configured' if server.engine else 'practice data only'}  |  Ctrl+C to stop", flush=True)
         if args.open:
             webbrowser.open(url)
         try:

@@ -2,3 +2,4 @@ __pycache__/
 katago.local.json
 analysis_logs/
 .venv/
+.katago/

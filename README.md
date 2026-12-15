@@ -1,13 +1,13 @@
 # Go Review
 
-From the project folder, run with Python 3.9 or newer.
+Linux server only (x86-64, glibc). Requires Python 3.9+ with `venv`.
 
 ```sh
 python3 start.py
 ```
 
-On Windows, run `py -3 start.py`.
+Open [127.0.0.1:8765](http://127.0.0.1:8765/). Press Ctrl+C to stop.
 
-The launcher creates `.venv` on first use, starts the server and opens the viewer. Press Ctrl+C to stop.
+The first run creates `.venv` and downloads about 51 MB of CPU KataGo and model files. Subsequent runs reuse them. Use `--no-engine` to skip the download.
 
-For live KataGo analysis, copy `katago.example.json` to `katago.local.json`, set your paths and restart. [Full guide](GUIDE.md)
+[Remote access and setup options](GUIDE.md)
