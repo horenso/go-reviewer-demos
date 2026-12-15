@@ -34,7 +34,7 @@
 </fieldset>
 <button>Find last 10 games</button>
 </form>
-<small id="server-help">Run <code>python3 serve.py --open</code> to search OGS, Fox and KGS.</small>
+<small id="server-help">Run <code>python3 start.py</code> to search OGS, Fox and KGS.</small>
 <div id="search-status" class="subtle" role="status"></div>
 <div id="matches" role="group" aria-label="Recent games, newest first" hidden></div>
 <h3>Built-in practice games</h3><div class="controls"><button id="sample-practice">Random practice game</button><select id="practice-game" aria-label="Choose a practice game"><option value="">Choose a practice game</option></select></div>
@@ -750,7 +750,7 @@
   let searchId = 0, games = [];
 
   async function api(endpoint, data, timeout=60000) {
-    if (!served) throw Error("Start the local viewer with python3 serve.py --open.");
+    if (!served) throw Error("Start the local viewer with python3 start.py.");
     const response = await fetch("/api/"+endpoint, {
       method:"POST", headers:{"Content-Type":"application/json"},
       body:JSON.stringify(data), signal:AbortSignal.timeout(timeout)
