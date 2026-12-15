@@ -1,0 +1,5 @@
+{
+  "executable": "katago",
+  "model": "/path/to/model.bin.gz",
+  "config": "/path/to/analysis_example.cfg"
+}

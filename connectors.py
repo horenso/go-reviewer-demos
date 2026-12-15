@@ -1,0 +1,99 @@
+"""Public match lists and game records for the local viewer."""
+import json
+import re
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+import kgs
+
+OGS = "https://online-go.com/api/v1"
+FOX_USER = "https://newframe.foxwq.com/cgi/QueryUserInfoPanel"
+FOX = "https://h5.foxwq.com/yehuDiamond/chessbook_local/YHWQFetchChess"
+
+
+def read(url, limit=2_000_000):
+    request = Request(url, headers={"User-Agent": "GoReviewer/1.0 (+https://github.com/horenso/go-reviewer-demos)"})
+    with urlopen(request, timeout=15) as response:
+        data = response.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("The game service returned too much data.")
+    return data.decode("utf-8-sig")
+
+
+def query(url, **params):
+    return json.loads(read(url + "?" + urlencode(params), 5_000_000))
+
+
+def ogs_games(name):
+    users = query(OGS + "/players", username=name)["results"]
+    user = next((u for u in users if u["username"].casefold() == name.casefold()), None)
+    if not user:
+        raise ValueError("No matching OGS username.")
+    page = query(f"{OGS}/players/{int(user['id'])}/games",
+                 ended__isnull="false", ordering="-ended", page_size=25)
+    for game in page["results"]:
+        if game.get("ended") and not game.get("private"):
+            players = game.get("players") or {}
+            yield dict(id=str(game["id"]), date=game["ended"][:10],
+                       size=game["width"], height=game["height"],
+                       black=(players.get("black") or {}).get("username"),
+                       white=(players.get("white") or {}).get("username"))
+
+
+def fox_games(name):
+    uid = query(FOX_USER, srcuid=0, username=name).get("uid")
+    if not uid or str(uid) == "0":
+        raise ValueError("No matching Fox username.")
+    page = query(FOX + "List", dstuid=uid, type=1, lastcode=0)
+    if page.get("result") != 0:
+        raise ValueError("Fox could not retrieve this game list.")
+    games = sorted(page.get("chesslist") or [],
+                   key=lambda g: int(g.get("gameendtime") or 0), reverse=True)
+    for game in games:
+        if game.get("chessid"):
+            yield dict(id=str(game["chessid"]), size=game.get("boardsize"),
+                       date=(game.get("endtime") or game.get("starttime") or "")[:10],
+                       black=game.get("blackenname") or game.get("blacknick"),
+                       white=game.get("whiteenname") or game.get("whitenick"))
+
+
+def recent(data):
+    service, name = data["service"], data["name"].strip()
+    if not 1 <= len(name) <= 80:
+        raise ValueError("Enter a player name.")
+    if service == "KGS":
+        login, password = data.get("login", "").strip(), data.get("password")
+        if not login or not password:
+            raise ValueError("Enter your KGS login and password.")
+        records = kgs.archive(name, (login, password))
+    elif service == "Fox":
+        records = fox_games(name)
+    elif service == "OGS":
+        records = ogs_games(name)
+    else:
+        raise ValueError("Unknown game service.")
+    games = {}
+    for row in records:
+        games.setdefault(row["id"], dict(row, service=service))
+        if len(games) == 10:
+            break
+    return {"games": list(games.values())}
+
+
+def record(data):
+    service = data["service"]
+    if service == "KGS":
+        text = kgs.record(data["path"])
+    else:
+        key = data["id"]
+        if not re.fullmatch(r"[0-9]{1,32}", key):
+            raise ValueError("Invalid game ID.")
+        if service == "OGS":
+            text = read(f"{OGS}/games/{key}/sgf")
+        elif service == "Fox":
+            text = query(FOX, chessid=key).get("chess", "").replace("KM[375]", "KM[7.5]", 1)
+        else:
+            raise ValueError("Unknown game service.")
+    if not text.lstrip().startswith("(") or len(text.encode()) > 2_000_000:
+        raise ValueError("No readable SGF under 2 MB was returned.")
+    return {"sgf": text}

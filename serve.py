@@ -1,33 +1,20 @@
-"""Optional local analysis for the SGF viewer. Python 3.9+."""
+"""Single local frontend and API for Go Review."""
+import argparse
 import json
 import subprocess
-import sys
-from urllib.parse import urlencode
-from urllib.request import urlopen
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import threading
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.error import HTTPError
 
-ADDRESS = "127.0.0.1:8765"
+import connectors
 
-
-def fox_user(data):
-    name = data.get("name") if isinstance(data, dict) else None
-    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80:
-        raise ValueError("Enter a Fox username.")
-    query = urlencode({"srcuid": 0, "username": name.strip()})
-    try:
-        with urlopen("https://newframe.foxwq.com/cgi/QueryUserInfoPanel?" + query,
-                     timeout=15) as response:
-            user = json.loads(response.read(100000))
-    except (OSError, ValueError):
-        return {"error": "Fox username lookup is unavailable. Try again later."}
-    uid = str(user.get("uid", "")) if isinstance(user, dict) else ""
-    if not uid.isdecimal() or uid == "0":
-        return {"error": "No matching Fox username."}
-    return {"uid": uid}
+ROOT = Path(__file__).resolve().parent
+ENGINE_LOCK = threading.Lock()
 
 
-def analyze(data):
+def analyze(data, engine):
     # Only accept board data. Engine flags and executable are local choices.
     query = {key: data[key] for key in (
         "initialPlayer", "initialStones", "moves", "boardXSize", "boardYSize",
@@ -36,7 +23,7 @@ def analyze(data):
     query.update(id="viewer", maxVisits=64, includeOwnership=True,
                  includeOwnershipStdev=True, includePolicy=True,
                  analyzeTurns=list(range(max(0, size - 1), size + 1)))
-    command = [sys.argv[1], "analysis", "-model", sys.argv[2], "-config", sys.argv[3],
+    command = [engine[0], "analysis", "-model", engine[1], "-config", engine[2],
                "-override-config", "reportAnalysisWinratesAs=BLACK,numAnalysisThreads=1"]
     result = subprocess.run(command, input=json.dumps(query) + "\n",
                             text=True, stdout=subprocess.PIPE, timeout=180, check=True)
@@ -53,41 +40,105 @@ def analyze(data):
 
 
 class Viewer(BaseHTTPRequestHandler):
-    def reply(self, body, mime):
-        self.send_response(200)
+    def reply(self, body, mime, status=200):
+        self.send_response(status)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; connect-src 'self'; script-src 'unsafe-inline'; "
+                         "style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'none'")
         self.end_headers()
         self.wfile.write(body)
 
+    def json_reply(self, data, status=200):
+        self.reply(json.dumps(data).encode(), "application/json", status)
+
+    def local_host(self):
+        port = self.server.server_port
+        return self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}")
+
     def do_GET(self):
-        if self.headers.get("Host") != ADDRESS or self.path != "/":
+        if not self.local_host() or self.path.split("?")[0] not in ("/", "/index.html"):
             return self.send_error(404)
-        page = Path(__file__).with_name("index.html").read_bytes()
-        flags = b" data-directory" + (b" data-local" if len(sys.argv) == 4 else b"")
+        page = (ROOT / "index.html").read_bytes()
+        flags = b" data-server" + (b" data-local" if self.server.engine else b"")
         self.reply(page.replace(b'<html lang="en"', b'<html lang="en"' + flags), "text/html")
 
     def do_POST(self):
-        routes = {"/fox-user": fox_user}
-        if len(sys.argv) == 4:
-            routes["/analyze"] = analyze
-        if (self.path not in routes or self.headers.get("Host") != ADDRESS
-                or self.headers.get("Origin") != "http://" + ADDRESS
-                or self.headers.get("Content-Type") != "application/json"):
-            return self.send_error(403)
+        if (not self.local_host() or self.headers.get("Origin") != "http://" + self.headers["Host"]
+                or self.headers.get_content_type() != "application/json"):
+            return self.json_reply({"error": "Use the local viewer."}, 403)
         try:
-            length = int(self.headers["Content-Length"])
+            length = int(self.headers.get("Content-Length", "0"))
             if not 0 < length < 100000:
-                raise ValueError("Invalid request size")
-            rows = routes[self.path](json.loads(self.rfile.read(length)))
-            self.reply(json.dumps(rows).encode(), "application/json")
-        except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as err:
-            self.reply(json.dumps({"error": str(err)}).encode(), "application/json")
+                raise ValueError("Invalid request size.")
+            data = json.loads(self.rfile.read(length))
+            if not isinstance(data, dict):
+                raise ValueError("Expected a JSON object.")
+            if self.path == "/api/games":
+                result = connectors.recent(data)
+            elif self.path == "/api/sgf":
+                result = connectors.record(data)
+            elif self.path == "/api/analyze" and self.server.engine:
+                with ENGINE_LOCK:
+                    result = analyze(data, self.server.engine)
+            else:
+                return self.json_reply({"error": "Service unavailable."}, 404)
+        except HTTPError as error:
+            message = ("Too many requests. Try again later." if error.code == 429
+                       else f"Game service returned HTTP {error.code}.")
+            return self.json_reply({"error": message}, 502)
+        except (KeyError, TypeError, AttributeError, json.JSONDecodeError):
+            return self.json_reply({"error": "Unexpected request or game data."}, 400)
+        except ValueError as error:
+            return self.json_reply({"error": str(error)}, 400)
+        except (OSError, subprocess.SubprocessError):
+            message = ("Check your KataGo installation and model." if self.path == "/api/analyze"
+                       else "Cannot reach the game service. Please try again later.")
+            return self.json_reply({"error": message}, 502)
+        self.json_reply(result)
+
+
+def make_server(port=8765, engine=None):
+    server = ThreadingHTTPServer(("127.0.0.1", port), Viewer)
+    server.engine = engine
+    return server
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--open", action="store_true", help="Open the viewer in a browser")
+    parser.add_argument("engine", nargs="*", help="Optional KataGo executable, model and config")
+    args = parser.parse_args()
+    engine = args.engine
+    settings = ROOT / "katago.local.json"
+    if not engine and settings.exists():
+        try:
+            paths = json.loads(settings.read_text(encoding="utf-8"))
+            engine = [paths[k] for k in ("executable", "model", "config")]
+        except (KeyError, TypeError, ValueError, OSError):
+            parser.error("Check katago.local.json against katago.example.json.")
+    if engine and (len(engine) != 3 or not all(isinstance(s, str) and s for s in engine)):
+        parser.error("Provide all three KataGo paths or omit them.")
+    if not 0 <= args.port <= 65535:
+        parser.error("Invalid port.")
+    try:
+        server = make_server(args.port, engine)
+    except OSError as error:
+        parser.error(f"{error}. Try --port 8766.")
+    with server:
+        url = f"http://127.0.0.1:{server.server_port}/"
+        print(f"Go Review  {url}  |  KataGo {'configured' if engine else 'practice data only'}  |  Ctrl+C to stop", flush=True)
+        if args.open:
+            webbrowser.open(url)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (1, 4):
-        sys.exit("Usage: python3 serve.py [KATAGO MODEL CONFIG]")
-    print("Open http://" + ADDRESS)
-    HTTPServer(("127.0.0.1", 8765), Viewer).serve_forever()
+    main()

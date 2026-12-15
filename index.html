@@ -13,18 +13,28 @@
 #matches strong{overflow-wrap:anywhere;font-weight:600}
 .stone{display:inline-block;width:.78em;height:.78em;border-radius:50%;border:1px solid #545b59;background:#222;margin-right:4px}
 .stone.white{background:white}
+#lookup input{font:inherit;border:1px solid #aaaea6;border-radius:6px;padding:6px;min-width:0}
+#kgs-auth{flex-basis:100%;margin:0;padding:12px;border:1px solid #d5cdbf;border-radius:10px;min-width:0}
+#kgs-auth legend{font-weight:600}#kgs-auth label{display:inline-grid;gap:4px;max-width:100%;margin-right:8px}
+#lookup[hidden]{display:none}
 </style></head>
 <body><main><header><div class="tag">Go research prototype</div><h1>Go Review Demo</h1><p>Open an SGF or choose a sample, then try a visualization.</p></header>
 <section id="game-replay" class="panel" style="margin-top:24px" aria-label="SGF replay">
 <h2>Replay a game</h2><p>Open an SGF from your device. Practice games include recorded KataGo analysis. Uploaded games stay on your device.</p>
 <label for="sgf-file">Choose an SGF</label> <input type="file" id="sgf-file" accept=".sgf,application/x-go-sgf">
 <h3>Find a player’s games</h3>
-<form id="lookup" class="controls">
-<select id="provider" aria-label="Go server"><option>OGS</option><option>Fox</option></select>
-<input id="player" aria-label="Username" placeholder="Username" required maxlength="80" spellcheck="false" autocapitalize="none" style="font:inherit;border:1px solid #aaaea6;border-radius:6px;padding:6px">
+<form id="lookup" class="controls" hidden>
+<select id="provider" aria-label="Go server"><option>OGS</option><option>Fox</option><option>KGS</option></select>
+<input id="player" aria-label="Username" placeholder="Username" required maxlength="80" spellcheck="false" autocapitalize="none" autocomplete="off">
+<fieldset id="kgs-auth" hidden disabled>
+<legend>Sign in to KGS for this search</legend>
+<label>Your KGS account<input id="kgs-login" autocomplete="username" required maxlength="20"></label>
+<label>Password<input id="kgs-password" type="password" autocomplete="current-password" required></label>
+<p class="subtle">Enter the player to look up above. Your local server signs in to KGS, requests the archive and signs out. This may interrupt an existing KGS session.</p>
+</fieldset>
 <button>Find last 10 games</button>
 </form>
-<small id="fox-help" hidden>Fox username search needs the local viewer. Run <code>python3 serve.py</code> and open http://127.0.0.1:8765/ or enter a numeric Fox UID here.</small>
+<small id="server-help">Run <code>python3 serve.py --open</code> to search OGS, Fox and KGS.</small>
 <div id="search-status" class="subtle" role="status"></div>
 <div id="matches" role="group" aria-label="Recent games, newest first" hidden></div>
 <h3>Built-in practice games</h3><div class="controls"><button id="sample-practice">Random practice game</button><select id="practice-game" aria-label="Choose a practice game"><option value="">Choose a practice game</option></select></div>
@@ -515,10 +525,7 @@
     target.error = "";
     drawGame();
     try {
-      const response = await fetch("/analyze",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify(queryForFrame())});
-      const rows = await response.json();
-      if (rows.error) throw Error(rows.error);
+      const rows = await api("analyze",queryForFrame(),200000);
       Object.assign(target.results,rows);
     } catch (e) { target.error = e.message; }
     finally {
@@ -543,7 +550,7 @@
     $("#source").textContent = game.error || (game.busy ? "Running KataGo locally…" :
       sample!=null ? "Recorded KataGo 1.16.5 · g170e b10 · Chinese · 7.5 komi" :
       (local ? "Local KataGo · "+(root.RU?.[0]||"Chinese (default)")+" · komi "+(root.KM?.[0]??"7.5 (default)") :
-      "For KataGo on uploads, run serve.py locally. Practice games include engine data."));
+      "KataGo is not configured. Practice games include recorded analysis."));
     const center = i => [margin+i%w*g,margin+Math.floor(i/w)*g];
     const ring = (i,stroke,r=14) => {
       const [cx,cy] = center(i);
@@ -587,7 +594,7 @@
       ids.forEach(i=>ring(i,"#962356",9));
       return ids.size+" shared liberties between separate same-color chains. Check cuts and connections yourself. No legality or tactical claim. Try the 9×9 trigger and control games for a worked example.";
     }
-    if (!row) return "This layer needs KataGo. "+(local?"Choose Analyze position below.":"Choose a built-in game or launch the local viewer for uploads.");
+    if (!row) return "This layer needs KataGo. "+(local?"Choose Analyze position below.":"Choose a practice game or configure KataGo in katago.local.json.");
     if (mode==="policy" || mode==="candidates") {
       const policy=mode==="policy";
       const top=policy ? row.policy.map((p,i)=>({p,i})).filter(m=>m.p>0).sort((a,b)=>b.p-a.p).slice(0,5)
@@ -735,49 +742,22 @@
     option.value = String(i);
     practiceSelect.append(option);
   }
-  // Only Fox's username directory needs a same-origin helper.
-  const ogs = "https://online-go.com/api/v1";
-  const fox = "https://h5.foxwq.com/yehuDiamond/chessbook_local/YHWQFetchChess";
-  const directory = document.documentElement.hasAttribute("data-directory");
+  const served = document.documentElement.hasAttribute("data-server");
+  $("#lookup").hidden = !served;
+  $("#server-help").hidden = served;
   const provider = $("#provider"), player = $("#player"), matches = $("#matches");
   const searchStatus = $("#search-status"), download = $("#save-game");
   let searchId = 0, games = [];
 
-  async function get(url, options = {}) {
-    const response = await fetch(url, {credentials:"omit", referrerPolicy:"no-referrer",
-      signal:AbortSignal.timeout(25000), ...options});
-    if (response.status === 429) throw Error("Too many requests. Please try again later.");
-    if (!response.ok) throw Error("Game service returned HTTP " + response.status + ".");
-    return response;
-  }
-
-  async function findGames(service, name) {
-    if (service === "OGS") {
-      const users = await (await get(ogs + "/players?" + new URLSearchParams({username:name}))).json();
-      const user = users.results.find(u=>u.username.toLowerCase()===name.toLowerCase());
-      if (!user) throw Error("No matching OGS username.");
-      const list = await (await get(ogs+"/players/"+user.id+"/games?ended__isnull=false&ordering=-ended&page_size=25")).json();
-      return list.results.filter(g=>g.ended && !g.private).map(g=>({
-        id:String(g.id), ended:Date.parse(g.ended), size:g.width, height:g.height, date:g.ended.slice(0,10), black:g.players?.black?.username || "Black",
-        white:g.players?.white?.username || "White", service
-      }));
-    }
-    let uid = name;
-    if (directory) {
-      const result = await (await get("/fox-user",{method:"POST",
-        headers:{"Content-Type":"application/json"},body:JSON.stringify({name})})).json();
-      if (result.error) throw Error(result.error);
-      uid = result.uid;
-    } else if (!/^\d+$/.test(uid)) {
-      throw Error("For Fox username search, run python3 serve.py and open http://127.0.0.1:8765/.");
-    }
-    const list = await (await get(fox+"List?"+new URLSearchParams({dstuid:uid,type:1,lastcode:0}))).json();
-    if (list.result !== 0) throw Error("Fox could not retrieve this game list.");
-    return (list.chesslist || []).filter(g=>g.chessid).map(g=>({
-      id:String(g.chessid), ended:Number(g.gameendtime)*1000, size:g.boardsize,
-      date:(g.endtime || g.starttime || "").slice(0,10),
-      black:g.blackenname || g.blacknick, white:g.whiteenname || g.whitenick, service
-    }));
+  async function api(endpoint, data, timeout=60000) {
+    if (!served) throw Error("Start the local viewer with python3 serve.py --open.");
+    const response = await fetch("/api/"+endpoint, {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify(data), signal:AbortSignal.timeout(timeout)
+    });
+    const result = await response.json();
+    if (!response.ok || result.error) throw Error(result.error || "Request failed.");
+    return result;
   }
 
   function resetSearch() {
@@ -786,9 +766,9 @@
     matches.replaceChildren();
     matches.hidden = true;
     searchStatus.textContent = "";
-    $("#fox-help").hidden = directory || provider.value!=="Fox";
-    player.placeholder = $("#fox-help").hidden ? "Username" : "Fox UID";
-    player.setAttribute("aria-label",player.placeholder);
+    const kgs = provider.value==="KGS";
+    $("#kgs-auth").hidden = $("#kgs-auth").disabled = !kgs;
+    if (!kgs) $("#kgs-password").value = "";
   }
   provider.onchange = player.oninput = resetSearch;
   resetSearch();
@@ -799,14 +779,15 @@
     if (!name) { searchStatus.textContent = "Enter a player name."; return; }
     searchStatus.textContent = "Looking up games…";
     try {
-      const records = await findGames(provider.value,name);
+      const query = {service:provider.value,name};
+      if (query.service==="KGS") {
+        query.login = $("#kgs-login").value.trim();
+        query.password = $("#kgs-password").value;
+        $("#kgs-password").value = "";
+      }
+      const result = await api("games",query);
       if (token!==searchId) return;
-      const seen = new Set();
-      games = records.sort((a,b)=>b.ended-a.ended).filter(g=>{
-        if (seen.has(g.id)) return false;
-        seen.add(g.id);
-        return true;
-      }).slice(0,10);
+      games = result.games;
       games.forEach((g,i)=>{
         const button = document.createElement("button");
         button.innerHTML = '<small></small><span><time></time><strong></strong></span><small></small>';
@@ -845,14 +826,7 @@
     const valid = () => token===request && games[selection]===item;
     searchStatus.textContent = "Opening game…";
     try {
-      let text;
-      if (item.service==="Fox") {
-        const data = await (await get(fox+"?"+new URLSearchParams({chessid:item.id}))).json();
-        if (!data.chess) throw Error("Fox did not return a public SGF.");
-        text = data.chess.replace(/KM\[375\]/,"KM[7.5]");
-      } else {
-        text = await (await get(ogs+"/games/"+encodeURIComponent(item.id)+"/sgf")).text();
-      }
+      const {sgf:text} = await api("sgf",{service:item.service,id:item.id,path:item.path});
       if (!valid()) return;
       if (text.length>2e6) throw Error("This record is too large for the viewer.");
       loadGame(text);
@@ -862,7 +836,7 @@
       $("#sgf-file").value = "";
       changeMode($("#tab-replay"));
       download.href = URL.createObjectURL(new Blob([text],{type:"application/x-go-sgf"}));
-      download.download = item.service+"-"+item.id+".sgf";
+      download.download = item.service+"-"+item.id.replace(/[^a-zA-Z0-9_-]/g,"-")+".sgf";
       download.textContent = "Download "+download.download;
       download.hidden = false;
       $("#sgf-view").scrollIntoView({block:"start"});

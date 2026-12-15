@@ -1,0 +1,74 @@
+"""Offline server and connector checks. Run with python3 -m unittest."""
+import json
+import threading
+import unittest
+from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+import serve
+
+
+class ViewerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = serve.make_server(0)
+        cls.url = f"http://127.0.0.1:{cls.server.server_port}"
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def post(self, endpoint, data, origin=None):
+        request = Request(self.url + "/api/" + endpoint, json.dumps(data).encode(),
+                          {"Content-Type": "application/json", "Origin": origin or self.url})
+        with urlopen(request, timeout=5) as response:
+            return json.load(response)
+
+    def test_frontend_without_engine(self):
+        with urlopen(self.url, timeout=5) as response:
+            self.assertIn(b'<html lang="en" data-server>', response.read())
+        with self.assertRaises(HTTPError) as error:
+            self.post("analyze", {})
+        self.assertEqual(error.exception.code, 404)
+
+    @patch("connectors.query")
+    def test_ogs(self, query):
+        games = [dict(id=i, width=19, height=19, players={}, ended="2026-01-02")
+                 for i in range(14)]
+        query.side_effect = [{"results": [{"username": "Player", "id": 25}]},
+                             {"results": [dict(games[0], private=True), *games[1:3], *games[1:]]}]
+        result = self.post("games", dict(service="OGS", name="Player"))
+        self.assertEqual([g["id"] for g in result["games"]], list(map(str, range(1, 11))))
+
+    @patch("connectors.query")
+    def test_fox(self, query):
+        games = [dict(chessid=1234567890123456789+i, gameendtime=str(i)) for i in range(12)]
+        query.side_effect = [{"uid": "123"}, {"result": 0, "chesslist": games},
+                             {"chess": "(;KM[375])"}]
+        result = self.post("games", dict(service="Fox", name="Example"))["games"]
+        self.assertEqual(len(result), 10)
+        self.assertEqual(result[0]["id"], str(games[-1]["chessid"]))
+        self.assertEqual(self.post("sgf", result[0])["sgf"], "(;KM[7.5])")
+
+    @patch("kgs.record", return_value="(;SZ[19])")
+    @patch("kgs.archive")
+    def test_kgs(self, archive, record):
+        path = "2024/4/2/White-Black.sgf"
+        archive.return_value = [dict(id="game", path=path)]
+        data = dict(service="KGS", name="White", login="Viewer", password="fixture")
+        result = self.post("games", data)
+        archive.assert_called_once_with("White", ("Viewer", "fixture"))
+        self.assertNotIn("fixture", json.dumps(result))
+        self.assertEqual(self.post("sgf", result["games"][0])["sgf"], "(;SZ[19])")
+        record.assert_called_once_with(path)
+
+    def test_origin_and_id_validation(self):
+        with self.assertRaises(HTTPError) as error:
+            self.post("games", {}, origin="https://example.org")
+        self.assertEqual(error.exception.code, 403)
+        with self.assertRaises(HTTPError) as error:
+            self.post("sgf", dict(service="OGS", id="../other"))
+        self.assertEqual(error.exception.code, 400)
