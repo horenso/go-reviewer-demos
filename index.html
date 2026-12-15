@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Aji Map</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f2e9;color:#242b27;font:17px/1.5 system-ui,sans-serif}main{max-width:980px;margin:auto;padding:28px 18px 36px}header{margin-bottom:20px}.tag{color:#4b6559;font-size:.75rem;letter-spacing:.15em;font-weight:750;text-transform:uppercase}h1{font-size:clamp(2rem,7vw,3.8rem);line-height:1;margin:7px 0 12px;letter-spacing:-.04em}p{margin:.5rem 0}.layout{display:grid;grid-template-columns:1fr .95fr;gap:24px;align-items:start}.view{min-width:0}svg{display:block;width:100%;height:auto;max-height:58vh}svg text{font:500 13px system-ui;fill:#513622}svg [role=button]{cursor:pointer}svg [role=button]:focus-visible{outline:2px solid #222;outline-offset:3px}.panel{padding:18px;border:1px solid #d5cdbf;border-radius:16px;background:#fffdf8}h2{font-size:1.35rem;margin:0}.controls{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}button{font:inherit;font-size:.88rem;padding:.45rem .68rem;border:1px solid #aaaea6;border-radius:9px;background:#fffdf8;color:#202720;cursor:pointer}button[aria-pressed=true]{background:#e2ece4;border-color:#416753;font-weight:720}button:disabled{opacity:.42;cursor:default}button:focus-visible{outline:3px solid #345f8a;outline-offset:2px}small,.subtle{color:#525c53}.line{background:#f0ede5;border-radius:8px;padding:8px 10px;font:600 .85rem ui-monospace,monospace}.step{display:flex;align-items:center;gap:8px;flex-wrap:wrap}#note{min-height:3em}footer{margin-top:16px}@media(max-width:680px){main{padding-top:18px}.layout{grid-template-columns:1fr;gap:12px}svg{max-height:none}.panel{padding:14px}}
+</style></head>
+<body><main><header><div class="tag">Go research prototype · 01</div><h1>Aji Map</h1><p>Click a marked point to see what changes the cut and what the cut changes elsewhere.</p></header>
+<div class="layout"><div class="view"><svg id="board" viewBox="0 0 432 432" aria-label="Interactive nine by nine Go board"></svg><div id="features" class="controls" aria-label="Board relationships"><button data-feature="enable">C5 · Enables</button><button data-feature="cut">D4 · Cut</button><button data-feature="outside">G6 · Outside choice</button></div></div>
+<section class="panel" aria-label="Branch inspector"><h2 id="title"></h2><p id="question"></p><div id="branches" class="controls" aria-label="Variation"></div><p id="sequence" class="line"></p><p id="note" aria-live="polite"></p><div class="step"><button id="prev">Back</button><span id="count" aria-label="Variation step"></span><button id="next">Next move</button><button id="reset">Reset</button></div></section></div>
+<footer><small>Hand-curated position and variations. The board verifies the moves and captures; this is not live KataGo analysis or a claim about the best whole-board move.</small></footer>
+</main><script>(() => {
+  var __create = Object.create;
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __getProtoOf = Object.getPrototypeOf;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __commonJS = (cb, mod) => function __require() {
+    return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+    // If the importer is in node compatibility mode or this is not an ESM
+    // file that has been converted to a CommonJS file using a Babel-
+    // compatible transform (i.e. "__esModule" has not been set), then set
+    // "default" to the CommonJS "module.exports" for node compatibility.
+    isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
+    mod
+  ));
+
+  // node_modules/@sabaki/go-board/src/GoBoard.js
+  var require_GoBoard = __commonJS({
+    "node_modules/@sabaki/go-board/src/GoBoard.js"(exports, module) {
+      var alpha = "ABCDEFGHJKLMNOPQRSTUVWXYZ";
+      function vertexEquals([x1, y1], [x2, y2]) {
+        return x1 === x2 && y1 === y2;
+      }
+      var GoBoard = class _GoBoard {
+        constructor(signMap = []) {
+          this.signMap = signMap;
+          this.height = signMap.length;
+          this.width = this.height === 0 ? 0 : signMap[0].length;
+          if (signMap.some((row) => row.length !== this.width)) {
+            throw new Error("signMap is not well-formed");
+          }
+          this._players = [1, -1];
+          this._captures = [0, 0];
+          this._koInfo = { sign: 0, vertex: [-1, -1] };
+        }
+        get([x, y]) {
+          return this.signMap[y] != null ? this.signMap[y][x] : null;
+        }
+        set([x, y], sign) {
+          if (this.has([x, y])) {
+            this.signMap[y][x] = sign;
+          }
+          return this;
+        }
+        has([x, y]) {
+          return 0 <= x && x < this.width && 0 <= y && y < this.height;
+        }
+        clear() {
+          this.signMap = this.signMap.map((row) => row.map((_) => 0));
+          return this;
+        }
+        makeMove(sign, vertex2, {
+          preventSuicide = false,
+          preventOverwrite = false,
+          preventKo = false
+        } = {}) {
+          let move = this.clone();
+          if (sign === 0 || !this.has(vertex2)) return move;
+          if (preventOverwrite && !!this.get(vertex2)) {
+            throw new Error("Overwrite prevented");
+          }
+          sign = sign > 0 ? 1 : -1;
+          if (preventKo && this._koInfo.sign === sign && vertexEquals(this._koInfo.vertex, vertex2)) {
+            throw new Error("Ko prevented");
+          }
+          move.set(vertex2, sign);
+          let neighbors = move.getNeighbors(vertex2);
+          let deadStones = [];
+          let deadNeighbors = neighbors.filter((n) => move.get(n) === -sign && !move.hasLiberties(n));
+          for (let n of deadNeighbors) {
+            if (move.get(n) === 0) continue;
+            for (let c of move.getChain(n)) {
+              move.set(c, 0).setCaptures(sign, (x) => x + 1);
+              deadStones.push(c);
+            }
+          }
+          let liberties = move.getLiberties(vertex2);
+          let hasKo = deadStones.length === 1 && liberties.length === 1 && vertexEquals(liberties[0], deadStones[0]) && neighbors.every((n) => move.get(n) !== sign);
+          move._koInfo = {
+            sign: hasKo ? -sign : 0,
+            vertex: hasKo ? deadStones[0] : [-1, -1]
+          };
+          if (deadStones.length === 0 && liberties.length === 0) {
+            if (preventSuicide) {
+              throw new Error("Suicide prevented");
+            }
+            for (let c of move.getChain(vertex2)) {
+              move.set(c, 0).setCaptures(-sign, (x) => x + 1);
+            }
+          }
+          return move;
+        }
+        analyzeMove(sign, vertex2) {
+          let pass = sign === 0 || !this.has(vertex2);
+          let overwrite = !pass && !!this.get(vertex2);
+          let ko = this._koInfo.sign === sign && vertexEquals(this._koInfo.vertex, vertex2);
+          let originalSign = this.get(vertex2);
+          this.set(vertex2, sign);
+          let capturing = !pass && this.getNeighbors(vertex2).some((n) => this.get(n) === -sign && !this.hasLiberties(n));
+          let suicide = !pass && !capturing && !this.hasLiberties(vertex2);
+          this.set(vertex2, originalSign);
+          return { pass, overwrite, capturing, suicide, ko };
+        }
+        getCaptures(sign) {
+          let index = this._players.indexOf(sign);
+          if (index < 0) return null;
+          return this._captures[index];
+        }
+        setCaptures(sign, mutator) {
+          let index = this._players.indexOf(sign);
+          if (index >= 0) {
+            this._captures[index] = typeof mutator === "function" ? mutator(this._captures[index]) : mutator;
+          }
+          return this;
+        }
+        isSquare() {
+          return this.width === this.height;
+        }
+        isEmpty() {
+          return this.signMap.every((row) => row.every((x) => !x));
+        }
+        isValid() {
+          let liberties = {};
+          for (let x = 0; x < this.width; x++) {
+            for (let y = 0; y < this.height; y++) {
+              let vertex2 = [x, y];
+              if (this.get(vertex2) === 0 || vertex2 in liberties) continue;
+              if (!this.hasLiberties(vertex2)) return false;
+              this.getChain(vertex2).forEach((v) => liberties[v] = true);
+            }
+          }
+          return true;
+        }
+        getDistance([x1, y1], [x2, y2]) {
+          return Math.abs(x2 - x1) + Math.abs(y2 - y1);
+        }
+        getNeighbors(vertex2) {
+          if (!this.has(vertex2)) return [];
+          let [x, y] = vertex2;
+          return [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]].filter((v) => this.has(v));
+        }
+        getConnectedComponent(vertex2, predicate, result = null) {
+          if (!this.has(vertex2)) return [];
+          if (!result) result = [vertex2];
+          for (let v of this.getNeighbors(vertex2)) {
+            if (!predicate(v)) continue;
+            if (result.some((w) => vertexEquals(w, v))) continue;
+            result.push(v);
+            this.getConnectedComponent(v, predicate, result);
+          }
+          return result;
+        }
+        getChain(vertex2) {
+          let sign = this.get(vertex2);
+          return this.getConnectedComponent(vertex2, (v) => this.get(v) === sign);
+        }
+        getRelatedChains(vertex2) {
+          if (!this.has(vertex2) || this.get(vertex2) === 0) return [];
+          let signs = [this.get(vertex2), 0];
+          let area = this.getConnectedComponent(vertex2, (v) => signs.includes(this.get(v)));
+          return area.filter((v) => this.get(v) === this.get(vertex2));
+        }
+        getLiberties(vertex2) {
+          if (!this.has(vertex2) || this.get(vertex2) === 0) return [];
+          let chain = this.getChain(vertex2);
+          let liberties = [];
+          let added = {};
+          for (let c of chain) {
+            let freeNeighbors = this.getNeighbors(c).filter((n) => this.get(n) === 0);
+            liberties.push(...freeNeighbors.filter((n) => !(n in added)));
+            freeNeighbors.forEach((n) => added[n] = true);
+          }
+          return liberties;
+        }
+        hasLiberties(vertex2, visited = {}) {
+          let sign = this.get(vertex2);
+          if (!this.has(vertex2) || sign === 0) return false;
+          if (vertex2 in visited) return false;
+          let neighbors = this.getNeighbors(vertex2);
+          if (neighbors.some((n) => this.get(n) === 0))
+            return true;
+          visited[vertex2] = true;
+          return neighbors.filter((n) => this.get(n) === sign).some((n) => this.hasLiberties(n, visited));
+        }
+        clone() {
+          let result = new _GoBoard(this.signMap.map((row) => [...row])).setCaptures(1, this.getCaptures(1)).setCaptures(-1, this.getCaptures(-1));
+          result._koInfo = this._koInfo;
+          return result;
+        }
+        diff(board) {
+          if (board.width !== this.width || board.height !== this.height) {
+            return null;
+          }
+          let result = [];
+          for (let x = 0; x < this.width; x++) {
+            for (let y = 0; y < this.height; y++) {
+              let sign = board.get([x, y]);
+              if (this.get([x, y]) === sign) continue;
+              result.push([x, y]);
+            }
+          }
+          return result;
+        }
+        stringifyVertex(vertex2) {
+          if (!this.has(vertex2)) return "";
+          return alpha[vertex2[0]] + (this.height - vertex2[1]);
+        }
+        parseVertex(coord) {
+          if (coord.length < 2) return [-1, -1];
+          let x = alpha.indexOf(coord[0].toUpperCase());
+          let y = this.height - +coord.slice(1);
+          let v = [x, y];
+          return this.has(v) ? v : [-1, -1];
+        }
+        getHandicapPlacement(count, { tygem = false } = {}) {
+          if (Math.min(this.width, this.height) <= 6 || count < 2) return [];
+          let [nearX, nearY] = [this.width, this.height].map((x) => x >= 13 ? 3 : 2);
+          let [farX, farY] = [this.width - nearX - 1, this.height - nearY - 1];
+          let [middleX, middleY] = [this.width, this.height].map((x) => (x - 1) / 2);
+          let result = !tygem ? [[nearX, farY], [farX, nearY], [farX, farY], [nearX, nearY]] : [[nearX, farY], [farX, nearY], [nearX, nearY], [farX, farY]];
+          if (this.width % 2 !== 0 && this.height % 2 !== 0 && this.width !== 7 && this.height !== 7) {
+            if (count === 5) result.push([middleX, middleY]);
+            result.push([nearX, middleY], [farX, middleY]);
+            if (count === 7) result.push([middleX, middleY]);
+            result.push([middleX, nearY], [middleX, farY], [middleX, middleY]);
+          } else if (this.width % 2 !== 0 && this.width !== 7) {
+            result.push([middleX, nearY], [middleX, farY]);
+          } else if (this.height % 2 !== 0 && this.height !== 7) {
+            result.push([nearX, middleY], [farX, middleY]);
+          }
+          return result.slice(0, count);
+        }
+      };
+      GoBoard.fromDimensions = (width, height = null) => {
+        if (height == null) height = width;
+        let signMap = [...Array(height)].map((_) => Array(width).fill(0));
+        return new GoBoard(signMap);
+      };
+      module.exports = GoBoard;
+    }
+  });
+
+  // node_modules/@sabaki/go-board/src/main.js
+  var require_main = __commonJS({
+    "node_modules/@sabaki/go-board/src/main.js"(exports, module) {
+      var GoBoard = require_GoBoard();
+      module.exports = GoBoard;
+    }
+  });
+
+  // src/position.js
+  var import_go_board = __toESM(require_main(), 1);
+  var size = 9;
+  var columns = "ABCDEFGHJ";
+  var vertex = (point2) => [columns.indexOf(point2[0]), size - Number(point2.slice(1))];
+  var setup = { black: ["C4", "D3", "E4", "F6"], white: ["B4", "C3"] };
+  var line = (label, moves, notes) => ({ label, moves, notes });
+  var cases = {
+    cut: {
+      title: "D4 \xB7 Latent cut",
+      point: "D4",
+      question: "Why does the cut fail before White gets C5?",
+      lines: [
+        line("Cut immediately", ["D4", "D5"], ["White cuts, but D5 is the cutting stone\u2019s only liberty.", "Black takes that liberty and captures the cutting stone."]),
+        line("After C5", ["C5", "G6", "D4"], ["C5 takes away a liberty from the black stone at C4.", "Black extends at G6 instead of connecting.", "D4 now captures C4. The cutting stone has room to stay."])
+      ]
+    },
+    enable: {
+      title: "C5 \xB7 Enables the cut",
+      point: "C5",
+      question: "What changes when White takes this liberty?",
+      lines: [
+        line("White plays C5", ["C5", "G6", "D4"], ["C4 now has just one liberty: D4.", "The outside extension leaves that liberty open.", "White uses D4 to capture C4."]),
+        line("Quiet control: H2", ["H2", "G6", "D4", "D5"], ["White plays away from the shape instead, leaving C4 two liberties.", "Black makes the same outside move at G6.", "White tries the same cut at D4.", "Black can still capture at D5."])
+      ]
+    },
+    outside: {
+      title: "G6 \xB7 Outside decision",
+      point: "G6",
+      question: "What does Black risk by extending after C5?",
+      lines: [
+        line("Extend at G6", ["C5", "G6", "D4"], ["C5 changes the threat locally.", "Black grows the outside group at G6 but leaves D4 open.", "The cost in this branch is the loss of the C4 stone."]),
+        line("Connect first", ["C5", "D4"], ["C5 puts the black stone at C4 in atari.", "D4 connects the local black stones and erases the cut. Black has not extended at G6."])
+      ]
+    }
+  };
+  function replay(moves = []) {
+    let board = import_go_board.default.fromDimensions(size);
+    for (const [color, points] of Object.entries(setup))
+      for (const point2 of points) board.set(vertex(point2), color === "black" ? 1 : -1);
+    for (const [i, point2] of moves.entries())
+      board = board.makeMove(i % 2 === 0 ? -1 : 1, vertex(point2), { preventOverwrite: true, preventSuicide: true, preventKo: true });
+    return board;
+  }
+
+  // src/app.js
+  var $ = (selector) => document.querySelector(selector);
+  var active = "cut";
+  var branch = 0;
+  var step = 0;
+  var point = (label) => vertex(label).map((n) => 40 + 44 * n);
+  var colors = { cut: "#a23d32", enable: "#146c63", outside: "#35518c" };
+  var lines = Object.keys(cases);
+  function link(from, to, color, bend) {
+    const [x, y] = point(from), [a, b] = point(to);
+    return '<path d="M' + x + " " + y + " Q " + ((x + a) / 2 + bend) + " " + ((y + b) / 2 + bend) + " " + a + " " + b + '" stroke="' + color + '" stroke-width="3" stroke-dasharray="7 6" fill="none" opacity=".8"/>';
+  }
+  function render() {
+    const item = cases[active], current = item.lines[branch], sequence = current.moves.slice(0, step);
+    const position = replay(sequence);
+    let svg = '<rect x="0" y="0" width="432" height="432" rx="18" fill="#edc58b"/>';
+    for (let n = 0; n < size; n++) {
+      const p = 40 + 44 * n;
+      svg += '<path d="M40 ' + p + "H392 M" + p + ' 40V392" stroke="#674a31" opacity=".72"/>';
+      svg += '<text x="' + p + '" y="24" text-anchor="middle">' + columns[n] + '</text><text x="23" y="' + (p + 4) + '" text-anchor="middle">' + (size - n) + "</text>";
+    }
+    for (const p of ["C3", "G3", "E5", "C7", "G7"]) {
+      const [x, y] = point(p);
+      svg += '<circle cx="' + x + '" cy="' + y + '" r="3" fill="#674a31"/>';
+    }
+    svg += link("C5", "D4", colors.enable, 12) + link("D4", "G6", colors.outside, 18);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const sign = position.get([x, y]);
+      if (!sign) continue;
+      svg += '<circle cx="' + (40 + x * 44) + '" cy="' + (40 + y * 44) + '" r="18" fill="' + (sign === 1 ? "#262626" : "#fff9ef") + '" stroke="' + (sign === 1 ? "#111" : "#8c7764") + '" stroke-width="1.5"/>';
+    }
+    if (step) {
+      const [x, y] = point(sequence.at(-1));
+      svg += '<circle cx="' + x + '" cy="' + y + '" r="4" fill="#dc8035" stroke="#26160c"/>';
+    }
+    for (const key of lines) {
+      const entry = cases[key], [x, y] = point(entry.point);
+      svg += '<g data-key="' + key + '" role="button" tabindex="0" aria-label="' + entry.title + '" aria-pressed="' + (key === active) + '"><circle cx="' + x + '" cy="' + y + '" r="21" fill="transparent" stroke="' + colors[key] + '" stroke-width="' + (key === active ? "5" : "3") + '"/><circle cx="' + x + '" cy="' + y + '" r="24" fill="transparent"/></g>';
+    }
+    $("#board").innerHTML = svg;
+    $("#title").textContent = item.title;
+    $("#question").textContent = item.question;
+    $("#branches").innerHTML = item.lines.map((l, i) => '<button data-branch="' + i + '" aria-pressed="' + (i === branch) + '">' + l.label + "</button>").join("");
+    $("#sequence").textContent = current.moves.map((p, i) => (i % 2 === 0 ? "W " : "B ") + p).join(" \u2192 ");
+    $("#note").textContent = step ? current.notes[step - 1] : "Start with the unmodified position. Step forward to see what changes.";
+    $("#count").textContent = step + " / " + current.moves.length;
+    $("#prev").disabled = step === 0;
+    $("#next").disabled = step === current.moves.length;
+    document.querySelectorAll("button[data-feature]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.feature === active)));
+  }
+  function select(key, focus = false) {
+    active = key;
+    branch = 0;
+    step = 0;
+    render();
+    if (focus) $('#board [data-key="' + key + '"]').focus();
+  }
+  $("#board").addEventListener("click", (e) => {
+    const key = e.target.closest("[data-key]")?.dataset.key;
+    if (key) select(key, true);
+  });
+  $("#board").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      const key = e.target.closest("[data-key]")?.dataset.key;
+      if (key) {
+        e.preventDefault();
+        select(key, true);
+      }
+    }
+  });
+  $("#features").addEventListener("click", (e) => {
+    const key = e.target.closest("[data-feature]")?.dataset.feature;
+    if (key) select(key);
+  });
+  $("#branches").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-branch]");
+    if (!b) return;
+    branch = Number(b.dataset.branch);
+    step = 0;
+    render();
+    $('#branches [data-branch="' + branch + '"]').focus();
+  });
+  $("#prev").onclick = () => {
+    if (step > 0) step--;
+    render();
+    if ($("#prev").disabled) $("#next").focus();
+  };
+  $("#next").onclick = () => {
+    if (step < cases[active].lines[branch].moves.length) step++;
+    render();
+    if ($("#next").disabled) $("#prev").focus();
+  };
+  $("#reset").onclick = () => {
+    step = 0;
+    render();
+  };
+  render();
+})();
+</script><!-- @sabaki/go-board license
+MIT License
+
+Copyright (c) 2019 Yichuan Shen
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+-->
+</body></html>
