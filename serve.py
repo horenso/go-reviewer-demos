@@ -2,10 +2,29 @@
 import json
 import subprocess
 import sys
+from urllib.parse import urlencode
+from urllib.request import urlopen
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 ADDRESS = "127.0.0.1:8765"
+
+
+def fox_user(data):
+    name = data.get("name") if isinstance(data, dict) else None
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80:
+        raise ValueError("Enter a Fox username.")
+    query = urlencode({"srcuid": 0, "username": name.strip()})
+    try:
+        with urlopen("https://newframe.foxwq.com/cgi/QueryUserInfoPanel?" + query,
+                     timeout=15) as response:
+            user = json.loads(response.read(100000))
+    except (OSError, ValueError):
+        return {"error": "Fox username lookup is unavailable. Try again later."}
+    uid = str(user.get("uid", "")) if isinstance(user, dict) else ""
+    if not uid.isdecimal() or uid == "0":
+        return {"error": "No matching Fox username."}
+    return {"uid": uid}
 
 
 def analyze(data):
@@ -46,10 +65,14 @@ class Viewer(BaseHTTPRequestHandler):
         if self.headers.get("Host") != ADDRESS or self.path != "/":
             return self.send_error(404)
         page = Path(__file__).with_name("index.html").read_bytes()
-        self.reply(page.replace(b'<html lang="en"', b'<html lang="en" data-local'), "text/html")
+        flags = b" data-directory" + (b" data-local" if len(sys.argv) == 4 else b"")
+        self.reply(page.replace(b'<html lang="en"', b'<html lang="en"' + flags), "text/html")
 
     def do_POST(self):
-        if (self.path != "/analyze" or self.headers.get("Host") != ADDRESS
+        routes = {"/fox-user": fox_user}
+        if len(sys.argv) == 4:
+            routes["/analyze"] = analyze
+        if (self.path not in routes or self.headers.get("Host") != ADDRESS
                 or self.headers.get("Origin") != "http://" + ADDRESS
                 or self.headers.get("Content-Type") != "application/json"):
             return self.send_error(403)
@@ -57,14 +80,14 @@ class Viewer(BaseHTTPRequestHandler):
             length = int(self.headers["Content-Length"])
             if not 0 < length < 100000:
                 raise ValueError("Invalid request size")
-            rows = analyze(json.loads(self.rfile.read(length)))
+            rows = routes[self.path](json.loads(self.rfile.read(length)))
             self.reply(json.dumps(rows).encode(), "application/json")
         except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as err:
             self.reply(json.dumps({"error": str(err)}).encode(), "application/json")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
-        sys.exit("Usage: python3 serve.py KATAGO MODEL CONFIG")
+    if len(sys.argv) not in (1, 4):
+        sys.exit("Usage: python3 serve.py [KATAGO MODEL CONFIG]")
     print("Open http://" + ADDRESS)
     HTTPServer(("127.0.0.1", 8765), Viewer).serve_forever()

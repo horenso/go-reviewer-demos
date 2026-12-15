@@ -4,6 +4,18 @@ Open **index.html** directly and choose **Corner approach**. Advance to move 10 
 
 For **Aji**, choose **9×9 · Aji trigger**. Step through White C5, Black G6 and White D4. Switch to **9×9 · Aji control** and watch what happens when White starts at H2 instead. Compare Captures on the last move of each line. These lessons are scripted from the [research experiment](https://github.com/horenso/go-reviewer-research/blob/main/research/katago-aji-experiment/README.md). Their forecasts are separate lightweight runs.
 
+## Find games by username
+
+For both **Fox** and **OGS**, run the viewer with Python 3.9+ from this directory. No KataGo installation or login is needed for game lookup.
+
+```sh
+python3 serve.py
+```
+
+Open [the viewer](http://127.0.0.1:8765/). Under **Find a player’s games**, choose the server, enter an exact username and click **Find games**. Select a recent game to open it. The download link beside the game details saves the SGF for offline use. The KataGo launch command below also enables lookup.
+
+Opening index.html directly supports OGS usernames and numeric Fox UIDs. Fox blocks browser requests to its username directory, so the local viewer forwards that lookup to Fox and returns only the UID. The browser requests game lists and records from the selected service. Only public records are accessible. OGS requests 25 recent finished games. Fox returns its latest page and may change its unofficial interface. Fox's KM[375] is converted to KM[7.5] for replay and download.
+
 ## Uploaded games
 
 The standalone page supports main-line replay, liberties, captures, liberty-based strength and shared-liberty hints for possible cuts and connections. The latter two are prompts to read further. Choose **Random 2026 pro game** or select a specific Gosei or Meijin match to replay it immediately. All eight records from [Keima](https://keima.net/go/games/) are bundled for offline use. Only KGS links require a manual download.

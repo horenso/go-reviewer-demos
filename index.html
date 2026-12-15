@@ -10,12 +10,21 @@
 <section id="game-replay" class="panel" style="margin-top:24px" aria-label="SGF replay">
 <h2>Replay a game</h2><p>Open an SGF from your device. Practice games include recorded KataGo analysis. Uploaded games stay on your device.</p>
 <label for="sgf-file">Choose an SGF</label> <input type="file" id="sgf-file" accept=".sgf,application/x-go-sgf">
+<h3>Find a player’s games</h3>
+<form id="lookup" class="controls">
+<select id="provider" aria-label="Go server"><option>OGS</option><option>Fox</option></select>
+<input id="player" aria-label="Username" placeholder="Username" required maxlength="80" spellcheck="false" autocapitalize="none" style="font:inherit;border:1px solid #aaaea6;border-radius:6px;padding:6px">
+<button>Find games</button>
+</form>
+<small id="fox-help" hidden>Fox username search needs the local viewer. Run <code>python3 serve.py</code> and open http://127.0.0.1:8765/ or enter a numeric Fox UID here.</small>
+<div id="search-status" class="subtle" role="status"></div>
+<select id="matches" aria-label="Recent games" hidden></select>
 <h3>Built-in practice games</h3><div class="controls"><button id="sample-practice">Random practice game</button><select id="practice-game" aria-label="Choose a practice game"><option value="">Choose a practice game</option></select></div>
 <h3>Archive games</h3><div class="controls"><button id="sample-pro">Random 2026 pro game</button><button id="sample-kgs">Random KGS game</button></div>
 <label for="sgf-sample">Or pick a game</label> <select id="sgf-sample"><option value="">Select a sample game</option></select>
 <p id="sample-info" hidden><a id="sample-download" target="_blank" rel="noopener noreferrer"></a><span id="kgs-instructions">, then choose it above to replay this KGS game.</span></p>
 <p id="sgf-status" aria-live="polite"></p>
-<div id="sgf-view" hidden><h3 id="sgf-title"></h3><span id="sgf-meta"></span>
+<div id="sgf-view" hidden><h3 id="sgf-title"></h3><span id="sgf-meta"></span> <a id="save-game" hidden></a>
 <div class="controls" role="tablist" aria-label="Board visualizations">
 <button id="tab-replay" role="tab" data-mode="replay" aria-selected="true" aria-controls="board-panel">Replay</button>
 <button id="tab-liberties" role="tab" data-mode="liberties" aria-selected="false" aria-controls="board-panel" tabindex="-1">Liberties</button>
@@ -668,6 +677,8 @@
   }
   var loadGame = (text,sample) => {
     game = readSgf(text);
+    clearOnlineGame();
+    searchStatus.textContent = "";
     game.sample = sample;
     game.results = recorded[sample] || {};
     position = 0;
@@ -716,6 +727,121 @@
     option.value = String(i);
     practiceSelect.append(option);
   }
+  // Only Fox's username directory needs a same-origin helper.
+  const ogs = "https://online-go.com/api/v1";
+  const fox = "https://h5.foxwq.com/yehuDiamond/chessbook_local/YHWQFetchChess";
+  const directory = document.documentElement.hasAttribute("data-directory");
+  const provider = $("#provider"), player = $("#player"), matches = $("#matches");
+  const searchStatus = $("#search-status"), download = $("#save-game");
+  let searchId = 0, games = [];
+
+  async function get(url, options = {}) {
+    const response = await fetch(url, {credentials:"omit", referrerPolicy:"no-referrer",
+      signal:AbortSignal.timeout(25000), ...options});
+    if (response.status === 429) throw Error("Too many requests. Please try again later.");
+    if (!response.ok) throw Error("Game service returned HTTP " + response.status + ".");
+    return response;
+  }
+
+  async function findGames(service, name) {
+    if (service === "OGS") {
+      const users = await (await get(ogs + "/players?" + new URLSearchParams({username:name}))).json();
+      const user = users.results.find(u=>u.username.toLowerCase()===name.toLowerCase());
+      if (!user) throw Error("No matching OGS username.");
+      const list = await (await get(ogs+"/players/"+user.id+"/games?ended__isnull=false&ordering=-ended&page_size=25")).json();
+      return list.results.filter(g=>g.ended && !g.private).map(g=>({
+        id:String(g.id), date:g.ended.slice(0,10), black:g.players?.black?.username || "Black",
+        white:g.players?.white?.username || "White", service
+      }));
+    }
+    let uid = name;
+    if (directory) {
+      const result = await (await get("/fox-user",{method:"POST",
+        headers:{"Content-Type":"application/json"},body:JSON.stringify({name})})).json();
+      if (result.error) throw Error(result.error);
+      uid = result.uid;
+    } else if (!/^\d+$/.test(uid)) {
+      throw Error("For Fox username search, run python3 serve.py and open http://127.0.0.1:8765/.");
+    }
+    const list = await (await get(fox+"List?"+new URLSearchParams({dstuid:uid,type:1,lastcode:0}))).json();
+    if (list.result !== 0) throw Error("Fox could not retrieve this game list.");
+    return (list.chesslist || []).filter(g=>g.chessid).map(g=>({
+      id:String(g.chessid), date:g.starttime?.slice(0,10) || "",
+      black:g.blackenname || g.blacknick, white:g.whiteenname || g.whitenick, service
+    }));
+  }
+
+  function resetSearch() {
+    searchId++;
+    games = [];
+    matches.replaceChildren(new Option("Choose a game to replay", ""));
+    matches.hidden = true;
+    searchStatus.textContent = "";
+    $("#fox-help").hidden = directory || provider.value!=="Fox";
+    player.placeholder = $("#fox-help").hidden ? "Username" : "Fox UID";
+    player.setAttribute("aria-label",player.placeholder);
+  }
+  provider.onchange = player.oninput = resetSearch;
+  resetSearch();
+  $("#lookup").onsubmit = async e => {
+    e.preventDefault();
+    resetSearch();
+    const name = player.value.trim(), token = searchId;
+    if (!name) { searchStatus.textContent = "Enter a player name."; return; }
+    searchStatus.textContent = "Looking up games…";
+    try {
+      const records = await findGames(provider.value,name);
+      if (token!==searchId) return;
+      games = records;
+      games.forEach((g,i)=>matches.add(new Option(
+        [g.date, g.black+" vs "+g.white, "#"+g.id].join(" · "), String(i))));
+      matches.hidden = !games.length;
+      searchStatus.textContent = games.length ? games.length+" recent games for "+name : "No public games found.";
+    } catch (err) {
+      if (token===searchId) searchStatus.textContent = err.message;
+    }
+  };
+
+  function clearOnlineGame() {
+    matches.value = "";
+    if (download.href) URL.revokeObjectURL(download.href);
+    download.removeAttribute("href");
+    download.hidden = true;
+  }
+  matches.onchange = async () => {
+    const selection = matches.value, item = games[selection], token = ++request;
+    $("#sgf-status").textContent = "";
+    if (!item) { searchStatus.textContent = ""; return; }
+    const valid = () => token===request && games[selection]===item;
+    searchStatus.textContent = "Opening game…";
+    try {
+      let text;
+      if (item.service==="Fox") {
+        const data = await (await get(fox+"?"+new URLSearchParams({chessid:item.id}))).json();
+        if (!data.chess) throw Error("Fox did not return a public SGF.");
+        text = data.chess.replace(/KM\[375\]/,"KM[7.5]");
+      } else {
+        text = await (await get(ogs+"/games/"+encodeURIComponent(item.id)+"/sgf")).text();
+      }
+      if (!valid()) return;
+      if (text.length>2e6) throw Error("This record is too large for the viewer.");
+      loadGame(text);
+      matches.value = selection;
+      clearArchive();
+      practiceSelect.value = "";
+      $("#sgf-file").value = "";
+      changeMode($("#tab-replay"));
+      download.href = URL.createObjectURL(new Blob([text],{type:"application/x-go-sgf"}));
+      download.download = item.service+"-"+item.id+".sgf";
+      download.textContent = "Download "+download.download;
+      download.hidden = false;
+      searchStatus.textContent = "Opened "+item.service+" game #"+item.id;
+    } catch (err) {
+      if (!valid()) return;
+      matches.value = "";
+      searchStatus.textContent = "Could not open game. "+err.message;
+    }
+  };
   function clearArchive() {
     $("#sgf-sample").value = "";
     $("#sample-info").hidden = true;
