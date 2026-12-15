@@ -24,6 +24,12 @@ Searches and downloads go through the local server to the selected provider. KGS
 
 ## Try the overlays
 
+Check several **Board layers** at once. **Clear layers** restores plain replay. Combining Territory and Change puts the forecast on the lower left of each intersection and the change on the lower right. Purple and blue ranks compare Policy and Candidates. The legend below the board explains each active layer.
+
+For **Direction of play**, select **Corner approach**, go to move 13 and compare White R17 with C17. Then compare Black R3 and O3 after move 16. The two selectors compare up to five searched moves at the same position. Choosing the other card’s move swaps the pair. Teal favors A and rose favors B from the perspective of the player to move. The largest local difference and the strongest third of the board can be in different places. The letters identify options regardless of stone color.
+
+For your own games, click **Analyze position**. The map needs at least two searched moves with ownership data. Candidate visits vary and a short search can miss the actual game move. See the [direction study](https://github.com/horenso/go-reviewer-research/tree/main/research/direction) for equal-budget tests.
+
 
 Choose **Corner approach**. Advance to move 10 and switch between Territory and Change. Compare the network's Policy with Candidates after search. The numbers on those two boards are ranks. Score, win rate and score changes always use Black's perspective.
 
@@ -68,7 +74,7 @@ Use a single root setup and ordinary alternating play. Later board edits or play
 
 ## Recorded analysis
 
-The four practice games carry 59 precomputed positions in the HTML. KataGo 1.16.5 Eigen AVX2 used [g170e-b10c128-s1141046784-d204142634](https://github.com/lightvector/KataGo/releases/tag/v1.3), Chinese rules, 7.5 komi, a 64-visit budget, one search thread per position and BLACK reporting. Ownership and its dispersion are rounded to three decimals, policy to five. Only the first five candidates are stored. These quick runs illustrate the interface. Recheck tactical conclusions at higher budgets.
+The four practice games carry 59 precomputed positions in the HTML. KataGo 1.16.5 Eigen AVX2 used [g170e-b10c128-s1141046784-d204142634](https://github.com/lightvector/KataGo/releases/tag/v1.3), Chinese rules, 7.5 komi, a 64-visit budget, one search thread per position and BLACK reporting. Ownership and its dispersion are rounded to three decimals, policy to five. Up to five candidates and their ownership maps are stored. These quick runs illustrate the interface. Recheck tactical conclusions at higher budgets.
 
 See the [visualization guide](https://github.com/horenso/go-reviewer-research/blob/main/research/katago-visualizations.md) for formulas and interpretation.
 

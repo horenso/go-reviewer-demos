@@ -31,7 +31,7 @@ def analyze(data, engine, worker=None):
         "rules", "komi")}
     size = len(query["moves"])
     query.update(id="viewer", maxVisits=64, includeOwnership=True,
-                 includeOwnershipStdev=True, includePolicy=True,
+                 includeOwnershipStdev=True, includeMovesOwnership=True, includePolicy=True,
                  analyzeTurns=list(range(max(0, size - 1), size + 1)))
     if worker:
         rows = worker.run(query, timeout=180)
