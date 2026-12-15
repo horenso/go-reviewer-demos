@@ -9,7 +9,8 @@
 <section id="game-replay" class="panel" style="margin-top:24px" aria-label="SGF replay">
 <h2>Replay a game</h2><p>Open an SGF from your device. It stays in this browser.</p>
 <label for="sgf-file">Choose an SGF</label> <input type="file" id="sgf-file" accept=".sgf,application/x-go-sgf">
-<h3>Sample games</h3><div class="controls"><button id="sample-pro">Random 2026 pro game</button><button id="sample-kgs">Random KGS game</button></div>
+<h3>Built-in practice games</h3><div class="controls"><button id="sample-practice">Random practice game</button><select id="practice-game" aria-label="Choose a practice game"><option value="">Choose a practice game</option></select></div>
+<h3>Archive games</h3><div class="controls"><button id="sample-pro">Random 2026 pro game</button><button id="sample-kgs">Random KGS game</button></div>
 <label for="sgf-sample">Or pick a game</label> <select id="sgf-sample"><option value="">Select a sample game</option></select>
 <p id="sample-info" hidden><a id="sample-download" target="_blank" rel="noopener noreferrer">Download this SGF</a>, then choose it above. The archive hosts don’t allow this page to load the file directly.</p>
 <p id="sgf-status" aria-live="polite"></p>
@@ -423,6 +424,19 @@
     return { w, h, title, frames, date: root.data.DT?.[0], event: root.data.EV?.[0] };
   }
 
+  // src/practice.js
+  var opening = (name, points) => {
+    const columns2 = "ABCDEFGHJKLMNOPQRST";
+    const axis2 = "abcdefghijklmnopqrs";
+    const moves = points.split(" ").map((point2, i) => ";" + (i % 2 ? "W" : "B") + "[" + axis2[columns2.indexOf(point2[0])] + axis2[19 - Number(point2.slice(1))] + "]");
+    return [name, "(;GM[1]FF[4]SZ[19]KM[7.5]EV[" + name + " \xB7 original practice record]" + moves.join("") + ")"];
+  };
+  var practiceGames = [
+    opening("19\xD719 \xB7 Corner approach", "D16 Q4 Q16 D4 C6 F3 C3 D3 C4 C5 B5 B6 D5 E5 B4 F5 R14 R5 Q14 P4 R6 Q6 R7 P6"),
+    opening("19\xD719 \xB7 Two-side opening", "Q16 D4 D16 Q4 O3 Q6 O4 Q3 P5 R6 F3 C6 F4 D6 E3 C4 C14 D14 C13 E14 D13 F15 E13 F14"),
+    ["9\xD79 \xB7 The Aji Map cut", "(;GM[1]FF[4]SZ[9]EV[The Aji Map cut \xB7 original practice record]AB[cf][dg][ef][fd]AW[bf][cg]PL[W];W[ce];B[gd];W[df])"]
+  ];
+
   // src/app.js
   var $ = (selector) => document.querySelector(selector);
   var active = "cut";
@@ -601,6 +615,30 @@
   $("#sgf-slider").oninput = (e) => {
     position = Number(e.target.value);
     drawGame();
+  };
+  var practiceSelect = $("#practice-game");
+  for (const [i, [name]] of practiceGames.entries()) {
+    const option = document.createElement("option");
+    option.textContent = name;
+    option.value = String(i);
+    practiceSelect.append(option);
+  }
+  function openPractice(i) {
+    if (!practiceGames[i] || i === "") return;
+    ++request;
+    practiceSelect.value = String(i);
+    $("#sgf-file").value = "";
+    $("#sgf-status").textContent = "";
+    try {
+      loadGame(practiceGames[i][1]);
+    } catch (err) {
+      fail(err);
+    }
+  }
+  practiceSelect.onchange = () => openPractice(practiceSelect.value);
+  $("#sample-practice").onclick = () => {
+    const choices = practiceGames.map((_, i) => i).filter((i) => String(i) !== practiceSelect.value);
+    openPractice(choices[Math.floor(Math.random() * choices.length)]);
   };
   var proBase = "https://keima.net/go/games/games/";
   var kgsBase = "https://files.gokgs.com/games/";
