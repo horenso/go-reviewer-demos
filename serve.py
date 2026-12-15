@@ -1,4 +1,6 @@
 """Optional local analysis for the SGF viewer. Python 3.9+."""
+import getpass
+import kgs
 import json
 import subprocess
 import sys
@@ -8,6 +10,20 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 ADDRESS = "127.0.0.1:8765"
+
+
+kgs_account = None
+
+
+def kgs_lookup(data):
+    if not isinstance(data, dict) or not kgs_account:
+        raise ValueError("Start the viewer with python3 serve.py --kgs.")
+    try:
+        if "path" in data:
+            return {"sgf": kgs.record(data["path"])}
+        return {"games": kgs.archive(data["name"], kgs_account)}
+    except (OSError, json.JSONDecodeError):
+        return {"error": "KGS could not return this archive or record. Try again later."}
 
 
 def fox_user(data):
@@ -66,10 +82,12 @@ class Viewer(BaseHTTPRequestHandler):
             return self.send_error(404)
         page = Path(__file__).with_name("index.html").read_bytes()
         flags = b" data-directory" + (b" data-local" if len(sys.argv) == 4 else b"")
+        if kgs_account:
+            flags += b" data-kgs"
         self.reply(page.replace(b'<html lang="en"', b'<html lang="en"' + flags), "text/html")
 
     def do_POST(self):
-        routes = {"/fox-user": fox_user}
+        routes = {"/fox-user": fox_user, "/kgs": kgs_lookup}
         if len(sys.argv) == 4:
             routes["/analyze"] = analyze
         if (self.path not in routes or self.headers.get("Host") != ADDRESS
@@ -87,7 +105,10 @@ class Viewer(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    if "--kgs" in sys.argv:
+        sys.argv.remove("--kgs")
+        kgs_account = (input("Your KGS login name: ").strip(), getpass.getpass("KGS password: "))
     if len(sys.argv) not in (1, 4):
-        sys.exit("Usage: python3 serve.py [KATAGO MODEL CONFIG]")
+        sys.exit("Usage: python3 serve.py [--kgs] [KATAGO MODEL CONFIG]")
     print("Open http://" + ADDRESS)
     HTTPServer(("127.0.0.1", 8765), Viewer).serve_forever()
