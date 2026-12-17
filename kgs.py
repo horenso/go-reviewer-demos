@@ -26,10 +26,8 @@ def summaries(games):
         suffix = f"-{revision + 1}" if revision else ""
         path = f"{day.year}/{day.month}/{day.day}/{white}-{black}{suffix}.sgf"
         if PATH.fullmatch(path):
-            rows[path] = dict(path=path, black=black, white=white, date=str(day),
+            rows[path] = dict(path=path, black=black, white=white, date=game["timestamp"],
                               size=game.get("size"), id=game["timestamp"])
-        if len(rows) == 10:
-            break
     return list(rows.values())
 
 

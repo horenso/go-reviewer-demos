@@ -17,9 +17,9 @@ class KgsTests(unittest.TestCase):
         games.insert(0, games[17].copy())
         games[1].pop("score")
         rows = kgs.summaries(games)
-        self.assertEqual(len(rows), 10)
+        self.assertEqual(len(rows), 17)
         self.assertEqual(rows[0]["path"], "2014/11/18/fbp-Star7d.sgf")
-        self.assertEqual(rows[-1]["date"], "2014-11-09")
+        self.assertEqual(rows[-1]["date"], "2014-11-02T12:00:00Z")
 
     def test_invalid_record_path(self):
         with self.assertRaises(ValueError):

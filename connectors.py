@@ -25,20 +25,22 @@ def query(url, **params):
     return json.loads(read(url + "?" + urlencode(params), 5_000_000))
 
 
-def ogs_games(name):
+def ogs_games(name, number):
     users = query(OGS + "/players", username=name)["results"]
     user = next((u for u in users if u["username"].casefold() == name.casefold()), None)
     if not user:
         raise ValueError("No matching OGS username.")
     page = query(f"{OGS}/players/{int(user['id'])}/games",
-                 ended__isnull="false", ordering="-ended", page_size=25)
+                 ended__isnull="false", ordering="-ended", page_size=10, page=number)
+    records = []
     for game in page["results"]:
         if game.get("ended") and not game.get("private"):
             players = game.get("players") or {}
-            yield dict(id=str(game["id"]), date=game["ended"][:10],
+            records.append(dict(id=str(game["id"]), date=game["ended"],
                        size=game["width"], height=game["height"],
                        black=(players.get("black") or {}).get("username"),
-                       white=(players.get("white") or {}).get("username"))
+                       white=(players.get("white") or {}).get("username")))
+    return records, bool(page.get("next"))
 
 
 def fox_games(name):
@@ -53,7 +55,7 @@ def fox_games(name):
     for game in games:
         if game.get("chessid"):
             yield dict(id=str(game["chessid"]), size=game.get("boardsize"),
-                       date=(game.get("endtime") or game.get("starttime") or "")[:10],
+                       date=(game.get("endtime") or game.get("starttime") or ""),
                        black=game.get("blackenname") or game.get("blacknick"),
                        white=game.get("whiteenname") or game.get("whitenick"))
 
@@ -62,6 +64,7 @@ def recent(data):
     service, name = data["service"], data["name"].strip()
     if not 1 <= len(name) <= 80:
         raise ValueError("Enter a player name.")
+    more = False
     if service == "KGS":
         login, password = data.get("login", "").strip(), data.get("password")
         if not login or not password:
@@ -70,15 +73,18 @@ def recent(data):
     elif service == "Fox":
         records = fox_games(name)
     elif service == "OGS":
-        records = ogs_games(name)
+        number = data.get("page", 1)
+        if type(number) is not int or number < 1:
+            raise ValueError("Invalid page.")
+        records, more = ogs_games(name, number)
     else:
         raise ValueError("Unknown game service.")
     games = {}
     for row in records:
-        games.setdefault(row["id"], dict(row, service=service))
-        if len(games) == 10:
+        games.setdefault(row.get("path", row["id"]), dict(row, service=service))
+        if service == "OGS" and len(games) == 10:
             break
-    return {"games": list(games.values())}
+    return {"games": list(games.values()), "more": more}
 
 
 def record(data):

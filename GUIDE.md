@@ -2,7 +2,7 @@
 
 ## Tygem
 
-Choose **Tygem game** for an archive replay, or **Import Tygem** for a
+Select **Tygem** under **Server** to open a
 19×19 GIB file, SGF, or saved Tygem replay HTML page. The viewer converts
 GIB moves, passes, handicap and player names to a downloadable SGF. It
 assumes Korean rules and uses 6.5 komi (0.5 for handicap games) if missing.
@@ -10,18 +10,17 @@ assumes Korean rules and uses 6.5 komi (0.5 for handicap games) if missing.
 The local server also accepts public Tygem replay IDs and links such as
 `https://service.tygem.com/service/gibo2/?seq=38036`. Tygem blocks direct
 browser requests from GitHub Pages. Save the replay page as HTML and open
-it with **Import Tygem** instead. This connector does not sign into Tygem.
+it under **Tygem** instead. This connector does not sign into Tygem.
 
 ## OGS
 
-Choose **OGS game** for a sample, or **Import OGS** to open a public game
+Select **OGS** under **Server** to open a public game
 by ID or link, such as `https://online-go.com/game/50000000`. The static
-viewer fetches the SGF from OGS directly. Player search uses the local server.
+viewer fetches the SGF from OGS directly. Username search also works on GitHub Pages.
 
 ## Fox Go
 
-Choose **Fox Go game** for a replay from the 2019 FineArt–Golaxy final,
-or choose **Import Fox Go** and paste a numeric game ID or a link containing
+Select **Fox** under **Server** and paste a numeric game ID or a link containing
 `chessid=`. The static viewer requests the record directly from FoxWQ.
 For username search, use the local server. If Fox is unavailable, upload
 an exported SGF.
@@ -38,15 +37,15 @@ ssh -N -L 8765:127.0.0.1:8765 user@server
 
 Keep the tunnel open and visit [the viewer](http://127.0.0.1:8765/). The server binds to loopback only. Directly opening index.html still allows offline replay and practice games.
 
-## Find a player’s last ten games
+## Find games by username
 
-Choose a server, enter the player to look up and click **Find last 10 games**. Select a game to replay it. The download link beside the game details saves its SGF. The picker shows up to ten distinct recent records, newest first.
+Choose a server, enter a username and click **Find games**. Use **Older** and **Newer** to browse up to ten games per page, newest first. OGS fetches each page on demand. Fox and KGS page through the history returned by the service in one search. Both require the local server for username search. Tygem supports replay imports only.
 
 - **OGS** uses the public player and finished-game endpoints. Enter an exact username.
 - **Fox** uses unofficial FoxWQ endpoints for username search, history and records. The viewer converts Fox’s KM[375] to KM[7.5].
-- **KGS** also asks for your own KGS login and password. The player you look up can be someone else. The server opens a [KGS JSON session](https://www.gokgs.com/json/protocol.html) for the search, requests the archive and signs out. This can interrupt another KGS session. Private games, reviews, demonstrations and games still in progress are excluded. Results use start time. A live authenticated account is required to verify archive lookup.
+- **KGS** accepts a dated SGF path like `2014/11/18/fbp-Star7d.sgf` or its files.gokgs.com link. On GitHub Pages, follow the download link and upload the file. On the local server, a link opens the game directly. Username search asks for your own KGS login and password. The player you look up can be someone else. The server opens a [KGS JSON session](https://www.gokgs.com/json/protocol.html) for the search, requests the archive and signs out. This can interrupt another KGS session. Private games, reviews, demonstrations and games still in progress are excluded. Results use start time. A live authenticated account is required to verify archive lookup.
 
-Searches and downloads go through the local server to the selected provider. KGS credentials are sent in the request body to the local viewer and over HTTPS to KGS. The app clears the password field on submission and does not save credentials to disk. Use on a trusted local machine. Do not expose this development server publicly.
+When self-hosted, searches and downloads go through the local server to the selected provider. KGS credentials are sent in the request body to the local viewer and over HTTPS to KGS. The app clears the password field on submission and does not save credentials to disk. Use on a trusted local machine. Do not expose this development server publicly.
 
 ## Try the overlays
 

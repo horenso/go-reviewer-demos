@@ -59,12 +59,22 @@ class ViewerTests(unittest.TestCase):
         self.assertEqual([g["id"] for g in result["games"]], list(map(str, range(1, 11))))
 
     @patch("connectors.query")
+    def test_ogs_older_page(self, query):
+        query.side_effect = [{"results": [{"username": "Player", "id": 25}]},
+                             {"results": [], "next": "older"}]
+        result = self.post("games", dict(service="OGS", name="Player", page=2))
+        self.assertTrue(result["more"])
+        self.assertEqual(query.call_args.kwargs["page"], 2)
+        self.assertEqual(query.call_args.kwargs["ordering"], "-ended")
+        self.assertEqual(query.call_args.kwargs["page_size"], 10)
+
+    @patch("connectors.query")
     def test_fox(self, query):
         games = [dict(chessid=1234567890123456789+i, gameendtime=str(i)) for i in range(12)]
         query.side_effect = [{"uid": "123"}, {"result": 0, "chesslist": games},
                              {"chess": "(;KM[375])"}]
         result = self.post("games", dict(service="Fox", name="Example"))["games"]
-        self.assertEqual(len(result), 10)
+        self.assertEqual(len(result), 12)
         self.assertEqual(result[0]["id"], str(games[-1]["chessid"]))
         self.assertEqual(self.post("sgf", result[0])["sgf"], "(;KM[7.5])")
 
