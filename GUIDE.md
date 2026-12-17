@@ -61,6 +61,29 @@ Choose **Corner approach**. Advance to move 10 and switch between Territory and 
 
 For **Aji**, choose **9×9 · Aji trigger**. Step through White C5, Black G6 and White D4. Switch to **9×9 · Aji control** and watch what happens when White starts at H2 instead. Compare Captures on the last move of each line. These lessons are scripted from the [research experiment](https://github.com/horenso/go-reviewer-research/blob/main/research/katago-aji-experiment/README.md). Their forecasts are separate lightweight runs.
 
+## Win graph and last move
+
+**Analyze** evaluates the selected move and the position before it.
+**Analyze line** fills in the active branch at the chosen engine settings.
+Stop or navigate to interrupt a scan. Completed positions remain available
+until another game is loaded. Scanning long games can take several minutes.
+
+The graph tracks Black’s win probability from 0% at the bottom to 100% at
+the top. The dashed line marks 50%. Click or drag to navigate. Gaps indicate
+missing analysis, setup changes or different engine settings.
+
+The read-only strength slider measures how many points the mover lost in
+KataGo’s estimated score lead. An improvement counts as zero loss. Ratings
+are estimates and may change at higher visit counts.
+
+| Rating | Points lost |
+| --- | --- |
+| Ideal | Up to 0.5 |
+| Good | Over 0.5 through 1.5 |
+| OK | Over 1.5 through 3 |
+| Error | Over 3 through 6 |
+| Blunder | Over 6 |
+
 ## Pro games
 
 Choose a source under **Pro games**, then browse matches or choose **Random**.

@@ -24,6 +24,19 @@ def check(url="http://127.0.0.1:8765", engine="auto"):
         assert "Move 0 / 325" == page.inner_text("#sgf-count")
         assert page.is_hidden("#picker") and page.is_visible("#sgf-view")
         page.click("#choose")
+        page.select_option("#practice-game", "0")
+        assert "25 / 25" in page.inner_text("#line-progress")
+        page.click("#win-cursor")
+        assert page.input_value("#sgf-slider") == "12"
+        assert "W · Blunder" in page.inner_text("#grade")
+        assert page.input_value("#move-strength") == "4"
+        page.press("#win-cursor", "Home")
+        assert page.inner_text("#grade") == "—"
+        for move, grade in [(1, "Ideal"), (7, "Good"), (8, "Error"), (21, "OK")]:
+            page.locator("#win-cursor").evaluate(
+                "(e, n) => { e.value = n; e.dispatchEvent(new Event('input')) }", move)
+            assert grade in page.inner_text("#grade")
+        page.click("#choose")
         page.click("#sample-tygem")
         assert page.inner_text("#sgf-count") in ("Move 0 / 204", "Move 0 / 239")
         page.click("#choose")
@@ -74,6 +87,7 @@ def check(url="http://127.0.0.1:8765", engine="auto"):
         page.wait_for_selector("#analyze:enabled", timeout=200000)
         assert "Move 3" in page.inner_text("#sgf-count"), page.inner_text("#source")
         assert nodes.count() == 6
+        assert "B · " in page.inner_text("#grade")
         print(page.inner_text("#engine-note"))
         page.select_option("#opponent", "")
         page.click("#analyze")
@@ -84,6 +98,11 @@ def check(url="http://127.0.0.1:8765", engine="auto"):
         page.click('[aria-label="2 W D6"]')
         assert page.input_value("#opponent") == ""
         assert "Move 2 / 2" in page.inner_text("#sgf-count")
+        assert "lost" not in page.inner_text("#grade")
+        page.click("#analyze-line")
+        page.wait_for_selector("#analyze:enabled", timeout=200000)
+        assert "3 / 3" in page.inner_text("#line-progress")
+        assert "W · " in page.inner_text("#grade")
         page.click("#pass")
         page.click("#pass")
         assert "Both players passed" in page.inner_text("#play-status")

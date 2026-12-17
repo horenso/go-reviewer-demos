@@ -144,6 +144,34 @@ svg .lib-on-black{fill:#fff}svg .lib-on-white{fill:#191919}#sgf-board{max-width:
 #tygem-panel{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}
 #tygem-panel label{min-width:0}
 #tygem-file{display:block;width:100%;margin-top:5px}
+.analysis-actions,.review-heading,.axis{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.analysis-actions button{flex:1;padding:9px 5px}
+#review{font-variant-numeric:tabular-nums}
+.review-heading{flex-wrap:wrap;font-size:15px}
+#odds,#grade{font-size:13px;font-weight:550}
+.plot{position:relative;margin:10px 0 3px;height:104px;background:#f2f3ed;border-radius:7px;overflow:hidden}
+#wins,#win-cursor{position:absolute;inset:0;width:100%;height:100%;margin:0}
+#win-cursor{appearance:none;opacity:0;cursor:crosshair}
+#win-cursor::-webkit-slider-thumb{appearance:none;width:2.5%;height:100%}
+#win-cursor::-moz-range-thumb{width:8px;height:100%}
+.plot:focus-within{outline:2px solid #39816a}
+#win-empty,#win-tip{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);white-space:nowrap;pointer-events:none;font-size:13px}
+#win-empty{color:#516258}
+#win-tip{top:18px;background:#17382e;color:white;border-radius:5px;padding:4px 8px;font-size:12px}
+.axis{color:#59665f;font-size:12px;margin-bottom:12px}
+#quality{--marker:#1a3b33;padding-top:8px}
+#move-strength{position:relative;z-index:1;display:block;width:calc(80% + 15px);margin:0 calc(10% - 7.5px);height:18px;appearance:none;background:transparent;opacity:1}
+#move-strength::-webkit-slider-thumb{appearance:none;width:15px;height:15px;background:white;border:3px solid var(--marker);border-radius:50%}
+#move-strength::-moz-range-thumb{width:10px;height:10px;background:white;border:3px solid var(--marker);border-radius:50%}
+#quality.unrated input{visibility:hidden}
+.ranks{display:grid;grid-template-columns:repeat(5,1fr);gap:3px;margin-top:-12px;text-align:center;font-size:12px;color:#516258;pointer-events:none}
+.ranks span{border-top:6px solid var(--tone);padding-top:7px}
+.ranks span:first-child{--tone:#166452;border-radius:4px 0 0}
+.ranks span:nth-child(2){--tone:#76ad78}
+.ranks span:nth-child(3){--tone:#d9b752}
+.ranks span:nth-child(4){--tone:#df843d}
+.ranks span:last-child{--tone:#b94740;border-radius:0 4px 0 0}
+.ranks .rated{font-weight:750;color:#142f28}
 </style><script>
 if (!crossOriginIsolated && "serviceWorker" in navigator &&
     !document.documentElement.hasAttribute("data-server") && location.protocol!=="file:") {
@@ -249,10 +277,26 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
 </select></label>
 </div>
 </div>
-<button id="analyze" hidden>Analyze</button>
+<div class="analysis-actions"><button id="analyze" hidden>Analyze</button>
+<button id="analyze-line" hidden>Analyze line</button></div>
 <p id="stats"></p>
 <small id="engine-note" role="status"></small>
 <div id="source" role="status"></div>
+</section>
+<section id="review" class="panel">
+<div class="review-heading"><strong>Black win rate</strong><span id="odds"></span></div>
+<div class="plot">
+<svg id="wins" viewBox="0 0 320 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+<input type="range" id="win-cursor" aria-label="Go to position on win graph" min="0" step="1">
+<span id="win-empty"></span>
+<output id="win-tip" hidden></output>
+</div>
+<div class="axis"><span id="line-start"></span><span id="line-progress"></span><span id="line-end"></span></div>
+<div class="review-heading"><strong>Last move</strong><output id="grade" aria-live="polite"></output></div>
+<div id="quality">
+<input type="range" id="move-strength" disabled min="0" max="4" step="1" aria-label="Last move strength">
+<div class="ranks"><span>Ideal</span><span>Good</span><span>OK</span><span>Error</span><span>Blunder</span></div>
+</div>
 </section>
 <section class="panel"><fieldset id="layers"><legend>Overlays</legend><div class="controls">
 <label><input id="layer-liberties" type="checkbox">Liberties</label>
@@ -870,16 +914,16 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
     return rows;
   }
 
-  function queryForFrame() {
+  function queryForFrame(index=position) {
     const {w,h,frames,root} = game;
-    let start = position;
+    let start = index;
     while (start && !frames[start].setup) start--;
     const initialStones = [], moves = [];
     for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
       const stone = frames[start].board.get([x,y]);
       if (stone) initialStones.push([stone===1?"B":"W",coord([x,y])]);
     }
-    for (const f of frames.slice(start+1,position+1)) moves.push([f.color,f.pass?"pass":coord(f.last)]);
+    for (const f of frames.slice(start+1,index+1)) moves.push([f.color,f.pass?"pass":coord(f.last)]);
     const initialPlayer = frames[start].turn;
     const rules = root.RU?.[0] || "chinese", komi = Number(root.KM?.[0] ?? 7.5);
     if (!Number.isFinite(komi)) throw Error("Invalid SGF komi.");
@@ -914,6 +958,7 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
     game.error = "";
     game.pending = null;
     game.busy = false;
+    game.scanning = false;
   }
   function selectFrame(frame) {
     const path = [];
@@ -974,32 +1019,145 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
     selectFrame(existing || attach(parent,{board,last,pass:!last,color,captured,
       children:[],moves:parent.moves+1,turn:sign===1?"W":"B"}));
   }
-  async function analyze(reply) {
-    const target = game, frame = current(), token = {};
+  function comparable(before,after) {
+    return before && after && before.source===after.source && before.settings===after.settings;
+  }
+  function gradeMove(frame) {
+    const before = frame.parent?.row, after = frame.row;
+    if (!frame.color || frame.setup || !comparable(before,after)) return null;
+    const change = before.rootInfo.scoreLead-after.rootInfo.scoreLead;
+    if (!Number.isFinite(change)) return null;
+    const loss = Math.max(0,frame.color==="B" ? change : -change);
+    const rank = [0.5,1.5,3,6,Infinity].findIndex(limit=>loss<=limit);
+    return {loss,rank};
+  }
+  function drawGrade() {
+    const frame = current(), grade = gradeMove(frame);
+    const labels = $("#quality").querySelectorAll(".ranks span");
+    const slider = $("#move-strength");
+    labels.forEach((label,i)=>label.classList.toggle("rated",i===grade?.rank));
+    $("#quality").classList.toggle("unrated",!grade);
+    let text = frame.color ? (local?"Analyze to rate":"No analysis") : "—";
+    if (grade) {
+      slider.value = grade.rank;
+      const loss = +grade.loss.toFixed(2);
+      text = frame.color+" · "+labels[grade.rank].textContent+" · "+loss+" pt lost";
+    }
+    slider.setAttribute("aria-valuetext",text);
+    $("#grade").textContent = text;
+  }
+
+  const cursor = $("#win-cursor"), tip = $("#win-tip");
+  function winText(frame) {
+    const p = frame.row?.rootInfo.winrate;
+    return Number.isFinite(p) ? "B "+(100*p).toFixed(1)+"% · W "+(100*(1-p)).toFixed(1)+"%" : "";
+  }
+  function drawReview() {
+    const frames = game.frames, last = frames.length-1;
+    const x = i=>last ? 4+312*i/last : 160;
+    const y = p=>95-90*p;
+    let paths = "", dots = "", count = 0;
+    for (let i=0;i<=last;i++) {
+      const f = frames[i], p = f.row?.rootInfo.winrate;
+      if (!Number.isFinite(p)) continue;
+      count++;
+      const prev = frames[i-1]?.row;
+      if (!f.setup && comparable(prev,f.row) && Number.isFinite(prev.rootInfo.winrate))
+        paths += "M"+x(i-1)+" "+y(prev.rootInfo.winrate)+"L"+x(i)+" "+y(p);
+      dots += `<circle cx="${x(i)}" cy="${y(p)}" r="${last>80?1.2:2.1}"/>`;
+    }
+    const here = current(), odds = winText(here);
+    $("#wins").innerHTML = `
+      <path d="M0 5H320M0 95H320" stroke="#d8dfd7"/>
+      <path d="M0 50H320" stroke="#9eada5" stroke-dasharray="4 4"/>
+      <path d="${paths}" fill="none" stroke="#196753" stroke-width="2"/>
+      <g fill="#196753">${dots}</g>
+      ${count ? `<path d="M${x(position)} 0V100" stroke="#cd6829" stroke-width="1.5"/>` : ""}
+      ${odds ? `<circle cx="${x(position)}" cy="${y(here.row.rootInfo.winrate)}" r="4" stroke="white" fill="#cd6829"/>` : ""}`;
+    cursor.max = last;
+    cursor.value = position;
+    cursor.disabled = !last;
+    cursor.setAttribute("aria-valuetext","Move "+here.moves+" · "+(odds || "Unanalyzed"));
+    $("#odds").textContent = odds || "—";
+    $("#line-start").textContent = "Move 0";
+    $("#line-end").textContent = frames[last].moves;
+    const done = game.scanning ? frames.filter(f=>f.row?.settings===game.pending.settings).length : count;
+    $("#line-progress").textContent = done+" / "+frames.length+" positions";
+    $("#win-empty").textContent = count ? "" : local ? "Analyze line to fill graph" : "No analysis";
+    $("#analyze-line").hidden = !local;
+    $("#analyze-line").disabled = game.busy && !game.scanning;
+    $("#analyze-line").textContent = game.scanning ? "Stop" : "Analyze line";
+    drawGrade();
+  }
+  cursor.onpointermove = e=>{
+    const rect = cursor.getBoundingClientRect();
+    const fraction = Math.max(0,Math.min(1,((e.clientX-rect.left)*320/rect.width-4)/312));
+    const f = game.frames[Math.round(fraction*(game.frames.length-1))];
+    tip.style.top = f.row?.rootInfo.winrate>0.5 ? "82px" : "18px";
+    tip.textContent = f.moves+" · "+(winText(f) || "Unanalyzed");
+    tip.hidden = false;
+    const half = tip.offsetWidth/2+2;
+    tip.style.left = Math.max(half,Math.min(rect.width-half,fraction*rect.width))+"px";
+  };
+  cursor.onpointerleave = cursor.onblur = ()=>tip.hidden=true;
+  cursor.oninput = ()=>{
+    stopPlay();
+    position = Number(cursor.value);
+    drawGame();
+  };
+
+  async function analyzeFrame(index,token,settings,previous) {
+    const frame = game.frames[index], query = queryForFrame(index);
+    const rows = await runEngine(query,token,previous && frame.parent?.row?.settings!==settings);
+    if (game.pending!==token) return;
+    const n = query.moves.length;
+    for (const row of Object.values(rows)) row.settings = settings;
+    frame.row = rows[n];
+    frame.recorded = false;
+    $("#engine-note").textContent = frame.row.source+" · "+frame.row.rate+" visits/s";
+    if (n && rows[n-1] && frame.parent.row?.settings!==settings) {
+      frame.parent.row = rows[n-1];
+      frame.parent.recorded = false;
+    }
+  }
+  async function analyze(reply,scan=false) {
+    const settings = [selected(),model.value,visits.value].join("/");
+    const target = game, frame = current(), token = {settings};
     target.pending = token;
     target.busy = true;
+    target.scanning = scan;
     target.error = "";
     target.message = reply ? "KataGo is thinking…" : "";
     drawGame();
     try {
-      const query = queryForFrame();
-      const settings = [selected(),model.value,visits.value].join("/");
-      const rows = await runEngine(query,token,!reply && frame.parent?.row?.settings!==settings);
-      if (game!==target || target.pending!==token) return;
-      const n = query.moves.length;
-      for (const row of Object.values(rows)) row.settings = settings;
-      frame.row = rows[n];
-      frame.recorded = false;
-      $("#engine-note").textContent = frame.row.source+" · "+frame.row.rate+" visits/s";
-      if (n && rows[n-1] && frame.parent.row?.settings!==settings) {
-        frame.parent.row = rows[n-1];
-        frame.parent.recorded = false;
+      if (scan) {
+        // Rate the selected move first, even on a long line.
+        if (frame.row?.settings!==settings || (frame.color && frame.parent?.row?.settings!==settings)) {
+          await analyzeFrame(position,token,settings,true);
+          if (game!==target || target.pending!==token) return;
+          drawGame();
+        }
+        // Work backwards so a server response can fill two positions.
+        // Leave the selected move in place and keep completed work on stop.
+        for (let i=target.frames.length-1;i>=0;i--) {
+          if (target.frames[i].row?.settings===settings) continue;
+          $("#source").textContent = "Analyzing move "+target.frames[i].moves+"…";
+          await analyzeFrame(i,token,settings,false);
+          if (game!==target || target.pending!==token) return;
+          drawReview();
+        }
+      } else {
+        await analyzeFrame(position,token,settings,true);
+        if (game!==target || target.pending!==token) return;
       }
       if (reply) {
         const move = frame.row?.moveInfos?.[0]?.move;
         const vertex = move && frame.board.parseVertex(move);
         if (!move || (move!=="pass" && !frame.board.has(vertex))) throw Error("No valid KataGo reply.");
+        game.message = "";
         play(move==="pass"?null:vertex);
+        if (target.pending===token && current().row?.settings!==settings)
+          await analyzeFrame(position,token,settings,false);
       }
     } catch (e) {
       if (game===target && target.pending===token) {
@@ -1009,6 +1167,7 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
       }
     } finally {
       if (game===target && target.pending===token) {
+        target.scanning = false;
         target.busy = false;
         target.pending = null;
         drawGame();
@@ -1016,6 +1175,12 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
     }
   }
   $("#analyze").onclick = ()=>analyze(false);
+  $("#analyze-line").onclick = ()=>{
+    const running = game.scanning;
+    stopPlay();
+    if (running) drawGame();
+    else analyze(false,true);
+  };
   function maybeReply() {
     if (opponent.value===current().turn) analyze(true);
     else drawGame();
@@ -1046,12 +1211,12 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
     const {w,h,frames,results,sample,root} = game;
     const {board,moves,captured=[]} = frames[position];
     const row = results[position], prior = results[position-1];
-    const prev = !frames[position].setup && prior?.source===row?.source ? prior : null;
+    const prev = !frames[position].setup && comparable(prior,row) ? prior : null;
     const info = row?.rootInfo;
     const lead = x => (x>=0?"B +":"W +")+Math.abs(x).toFixed(1);
     const pct = x => (100*x).toFixed(1)+"%";
     $("#stats").textContent = info ?
-      [info.currentPlayer+" to play",lead(info.scoreLead),"Black win "+pct(info.winrate),
+      [lead(info.scoreLead),
        info.visits+" visits",row.source,prev?"Black Δ "+(info.scoreLead-prev.rootInfo.scoreLead).toFixed(1):""].filter(Boolean).join("  ·  ")
       : "";
     $("#analyze").hidden = !local;
@@ -1187,6 +1352,7 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
 
     game.results = game.frames.map(f=>f.row);
     drawTree();
+    drawReview();
     const turn = current().turn;
     $("#turn").textContent = (turn==="B"?"Black":"White")+" to play";
     $("#pass").disabled = !!game.busy || opponent.value===turn;
@@ -1236,6 +1402,7 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
   }
   function showReview() {
     $("#picker").hidden = true;
+    tip.hidden = true;
     $("#sgf-view").hidden = false;
     $("#sgf-status").textContent = "";
     drawGame();
