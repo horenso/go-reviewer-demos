@@ -1,4 +1,5 @@
 """Optional browser smoke test. Start the server with KataGo and install Playwright."""
+import re
 import sys
 from playwright.sync_api import sync_playwright
 
@@ -103,6 +104,39 @@ def check(url="http://127.0.0.1:8765", engine="auto"):
         page.wait_for_selector("#analyze:enabled", timeout=200000)
         assert "3 / 3" in page.inner_text("#line-progress")
         assert "W · " in page.inner_text("#grade")
+        original = page.inner_text("#stats")
+        # Cancel synchronously before a fast engine can finish, then resume.
+        page.select_option("#visits", "16")
+        page.evaluate("""() => {
+          const button = document.querySelector('#analyze-line');
+          button.click();
+          if (button.textContent !== 'Cancel' || document.querySelector('#analysis-progress').hidden)
+            throw Error('Missing analysis controls');
+          button.click();
+        }""")
+        assert page.is_hidden("#analysis-progress")
+        assert page.inner_text("#stats") == original
+        page.click("#analyze-line")
+        page.wait_for_selector("#analyze:enabled", timeout=200000)
+        upgraded = page.inner_text("#stats")
+        # Multithreaded KataGo may exceed the requested budget slightly.
+        assert int(re.search(r"(\d+) visits", upgraded)[1]) >= 16, upgraded
+        page.select_option("#visits", "8")
+        for action in ("#analyze", "#analyze-line"):
+            page.click(action)
+            page.wait_for_selector("#analyze:enabled", timeout=200000)
+            assert page.inner_text("#stats") == upgraded
+        if engine == "cpu":
+            page.select_option("#model", "b10")
+            page.click("#analyze")
+            page.wait_for_selector("#analyze:enabled", timeout=200000)
+            assert "b10" in page.inner_text("#stats")
+            page.select_option("#model", "b6")
+            page.select_option("#visits", "32")
+            page.click("#analyze-line")
+            page.wait_for_selector("#analyze:enabled", timeout=200000)
+            assert "b10" in page.inner_text("#stats")
+            assert "3 / 3" in page.inner_text("#line-progress")
         page.click("#pass")
         page.click("#pass")
         assert "Both players passed" in page.inner_text("#play-status")

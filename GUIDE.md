@@ -80,13 +80,20 @@ For **Aji**, choose **9×9 · Aji trigger**. Step through White C5, Black G6 and
 ## Win graph and last move
 
 **Analyze** evaluates the selected move and the position before it.
-**Analyze line** fills in the active branch at the chosen engine settings.
-Stop or navigate to interrupt a scan. Completed positions remain available
-until another game is loaded. Scanning long games can take several minutes.
+**Analyze game** covers the entire selected branch. **Cancel** or navigate
+to stop. Run it again to resume. Completed results stay on each position
+until you load another game. A server search already underway may finish
+after cancellation, but its result is ignored.
+
+Both actions prefer larger models, then higher visits for equal model sizes.
+For example, b10 at 8 visits replaces b6 at 32 visits. A later b6 run skips
+that position. The viewer reads server model size from filenames like
+`b18c384` and assumes b10 for unrecognized names, matching the default server.
 
 The graph tracks Black’s win probability from 0% at the bottom to 100% at
 the top. The dashed line marks 50%. Click or drag to navigate. Gaps indicate
-missing analysis, setup changes or different engine settings.
+missing analysis, setup changes or transitions between recorded and new results.
+Comparisons across model sizes or visit counts are approximate.
 
 The read-only strength slider measures how many points the mover lost in
 KataGo’s estimated score lead. An improvement counts as zero loss. Ratings

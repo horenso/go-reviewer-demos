@@ -99,6 +99,8 @@ svg .lib-on-black{fill:#fff}svg .lib-on-white{fill:#191919}#sgf-board{max-width:
 .tuning label{display:grid;gap:4px;font-size:13px;color:#52655b}
 .tuning label:first-child{flex:1}
 .tuning select{color:#193e35}
+#analysis-progress{width:100%;accent-color:#195844}
+#analyze-line.running{color:#932e20;border-color:#bd786b}
 #analyze{width:100%;background:#195844;color:white;border:none}
 #analyze:hover{background:#103d30}
 #stats:empty,#source:empty,#engine-note:empty,#play-status:empty{display:none}
@@ -323,7 +325,8 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
 </div>
 </div>
 <div class="analysis-actions"><button id="analyze" hidden>Analyze</button>
-<button id="analyze-line" hidden>Analyze line</button></div>
+<button id="analyze-line" hidden>Analyze game</button></div>
+<progress id="analysis-progress" aria-label="Analysis progress" hidden></progress>
 <p id="stats"></p>
 <small id="engine-note" role="status"></small>
 <div id="source" role="status"></div>
@@ -910,7 +913,7 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
     const n = query.moves.length;
     if (selected()==="server") {
       const start = performance.now();
-      const rows = await api("analyze",query,200000);
+      const rows = await api("analyze",{...query,previous},200000,token.controller.signal);
       const rate = Object.values(rows).reduce((sum,r)=>sum+r.rootInfo.visits,0)*1000/(performance.now()-start);
       for (const row of Object.values(rows)) {
         row.source = "Server · "+(document.documentElement.dataset.gpu || "CPU");
@@ -953,10 +956,7 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
         return browserRow(q,backend);
       }
     }
-    const rows = {[n]:await evaluate(query)};
-    if (previous && n && game.pending===token)
-      rows[n-1] = await evaluate({...query,moves:query.moves.slice(0,-1)});
-    return rows;
+    return {[n]:await evaluate(query)};
   }
 
   function queryForFrame(index=position) {
@@ -1001,6 +1001,7 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
     opponent.value = "";
     game.message = message;
     game.error = "";
+    game.pending?.controller.abort();
     game.pending = null;
     game.busy = false;
     game.scanning = false;
@@ -1065,7 +1066,9 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
       children:[],moves:parent.moves+1,turn:sign===1?"W":"B"}));
   }
   function comparable(before,after) {
-    return before && after && before.source===after.source && before.settings===after.settings;
+    if (!before || !after) return false;
+    if (before.quality || after.quality) return !!(before.quality && after.quality);
+    return before.source===after.source;
   }
   function gradeMove(frame) {
     const before = frame.parent?.row, after = frame.row;
@@ -1126,12 +1129,21 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
     $("#odds").textContent = odds || "—";
     $("#line-start").textContent = "Move 0";
     $("#line-end").textContent = frames[last].moves;
-    const done = game.scanning ? frames.filter(f=>f.row?.settings===game.pending.settings).length : count;
+    const done = game.scanning ? frames.filter(f=>sufficient(f,game.pending.quality)).length : count;
     $("#line-progress").textContent = done+" / "+frames.length+" positions";
-    $("#win-empty").textContent = count ? "" : local ? "Analyze line to fill graph" : "No analysis";
+    $("#win-empty").textContent = count ? "" : local ? "Analyze game to fill graph" : "No analysis";
     $("#analyze-line").hidden = !local;
-    $("#analyze-line").disabled = game.busy && !game.scanning;
-    $("#analyze-line").textContent = game.scanning ? "Stop" : "Analyze line";
+    const button = $("#analyze-line"), progress = $("#analysis-progress");
+    button.classList.toggle("running",!!game.busy);
+    button.textContent = game.busy ? "Cancel" : "Analyze game";
+    if (game.scanning) $("#analyze").textContent = done+" / "+frames.length;
+    else $("#analyze").textContent = "Analyze";
+    progress.hidden = !game.busy;
+    if (game.scanning) {
+      progress.max = frames.length;
+      if (done) progress.value = done;
+      else progress.removeAttribute("value");
+    } else progress.removeAttribute("value");
     drawGrade();
   }
   cursor.onpointermove = e=>{
@@ -1151,23 +1163,44 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
     drawGame();
   };
 
-  async function analyzeFrame(index,token,settings,previous) {
-    const frame = game.frames[index], query = queryForFrame(index);
-    const rows = await runEngine(query,token,previous && frame.parent?.row?.settings!==settings);
-    if (game.pending!==token) return;
-    const n = query.moves.length;
-    for (const row of Object.values(rows)) row.settings = settings;
-    frame.row = rows[n];
-    frame.recorded = false;
-    $("#engine-note").textContent = frame.row.source+" · "+frame.row.rate+" visits/s";
-    if (n && rows[n-1] && frame.parent.row?.settings!==settings) {
-      frame.parent.row = rows[n-1];
-      frame.parent.recorded = false;
+  // Model size takes priority over search depth. CPU and GPU share results.
+  function sufficient(frame,quality) {
+    const cached = frame.row?.quality;
+    return cached && (cached.blocks>quality.blocks ||
+      (cached.blocks===quality.blocks && cached.visits>=quality.visits));
+  }
+  async function analyzeFrame(index,token,previous) {
+    const frame = game.frames[index], {quality} = token;
+    const needParent = previous && index>0 && !frame.setup && frame.parent &&
+      !sufficient(frame.parent,quality);
+    if (sufficient(frame,quality)) {
+      if (needParent) await analyzeFrame(index-1,token,false);
+      return;
     }
+    const query = queryForFrame(index), n = query.moves.length;
+    const pair = selected()==="server" && n>0 && !sufficient(frame.parent,quality);
+    const rows = await runEngine(query,token,pair);
+    if (game.pending!==token) return;
+    function save(f,row) {
+      if (!row || sufficient(f,quality)) return;
+      row.quality = {...quality,visits:Math.max(quality.visits,row.rootInfo.visits || 0)};
+      f.row = row;
+      f.recorded = false;
+    }
+    save(frame,rows[n]);
+    if (pair) save(frame.parent,rows[n-1]);
+    else if (needParent) {
+      drawGame();
+      await analyzeFrame(index-1,token,false);
+      if (game.pending!==token) return;
+    }
+    $("#engine-note").textContent = frame.row.source+" · "+frame.row.rate+" visits/s";
   }
   async function analyze(reply,scan=false) {
-    const settings = [selected(),model.value,visits.value].join("/");
-    const target = game, frame = current(), token = {settings};
+    const blocks = selected()==="server" ? Number(document.documentElement.dataset.blocks || 10)
+      : Number(model.value.slice(1));
+    const quality = {blocks,visits:Number(visits.value)};
+    const target = game, frame = current(), token = {quality,controller:new AbortController()};
     target.pending = token;
     target.busy = true;
     target.scanning = scan;
@@ -1175,25 +1208,17 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
     target.message = reply ? "KataGo is thinking…" : "";
     drawGame();
     try {
+      await analyzeFrame(position,token,true);
+      if (game!==target || target.pending!==token) return;
       if (scan) {
-        // Rate the selected move first, even on a long line.
-        if (frame.row?.settings!==settings || (frame.color && frame.parent?.row?.settings!==settings)) {
-          await analyzeFrame(position,token,settings,true);
-          if (game!==target || target.pending!==token) return;
-          drawGame();
-        }
+        drawGame();
         // Work backwards so a server response can fill two positions.
-        // Leave the selected move in place and keep completed work on stop.
         for (let i=target.frames.length-1;i>=0;i--) {
-          if (target.frames[i].row?.settings===settings) continue;
-          $("#source").textContent = "Analyzing move "+target.frames[i].moves+"…";
-          await analyzeFrame(i,token,settings,false);
+          if (sufficient(target.frames[i],quality)) continue;
+          await analyzeFrame(i,token,false);
           if (game!==target || target.pending!==token) return;
           drawReview();
         }
-      } else {
-        await analyzeFrame(position,token,settings,true);
-        if (game!==target || target.pending!==token) return;
       }
       if (reply) {
         const move = frame.row?.moveInfos?.[0]?.move;
@@ -1201,8 +1226,8 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
         if (!move || (move!=="pass" && !frame.board.has(vertex))) throw Error("No valid KataGo reply.");
         game.message = "";
         play(move==="pass"?null:vertex);
-        if (target.pending===token && current().row?.settings!==settings)
-          await analyzeFrame(position,token,settings,false);
+        if (target.pending===token)
+          await analyzeFrame(position,token,false);
       }
     } catch (e) {
       if (game===target && target.pending===token) {
@@ -1221,7 +1246,7 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
   }
   $("#analyze").onclick = ()=>analyze(false);
   $("#analyze-line").onclick = ()=>{
-    const running = game.scanning;
+    const running = game.busy;
     stopPlay();
     if (running) drawGame();
     else analyze(false,true);
@@ -1715,11 +1740,11 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
   const searchStatus = $("#search-status"), download = $("#save-game");
   let searchId = 0, games = [];
 
-  async function api(endpoint, data, timeout=60000) {
+  async function api(endpoint, data, timeout=60000, signal) {
     if (!served) throw Error("Start the local viewer with python3 start.py.");
     const response = await fetch("/api/"+endpoint, {
       method:"POST", headers:{"Content-Type":"application/json"},
-      body:JSON.stringify(data), signal:AbortSignal.timeout(timeout)
+      body:JSON.stringify(data), signal:signal ? AbortSignal.any([signal,AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout)
     });
     const result = await response.json();
     if (!response.ok || result.error) throw Error(result.error || "Request failed.");

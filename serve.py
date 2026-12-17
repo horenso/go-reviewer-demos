@@ -1,6 +1,7 @@
 """Single local frontend and API for Go Review."""
 import argparse
 import json
+import re
 import subprocess
 import threading
 import webbrowser
@@ -33,9 +34,12 @@ def analyze(data, engine, worker=None):
     visits = data.get("visits", 64)
     if visits not in (8, 16, 32, 64, 128):
         raise ValueError("Invalid visit limit")
+    turns = [size]
+    if size and data.get("previous", True):
+        turns.insert(0, size - 1)
     query.update(id="viewer", maxVisits=int(visits), includeOwnership=True,
                  includeOwnershipStdev=True, includeMovesOwnership=True, includePolicy=True,
-                 analyzeTurns=list(range(max(0, size - 1), size + 1)))
+                 analyzeTurns=turns)
     if worker:
         rows = worker.run(query, timeout=180)
     else:
@@ -92,6 +96,10 @@ class Viewer(BaseHTTPRequestHandler):
             return self.send_error(404)
         page = (ROOT / "index.html").read_bytes()
         flags = b" data-server" + (b" data-local" if self.server.engine else b"")
+        if self.server.engine:
+            match = re.search(r"b([1-9]\d{0,2})(?:c|[._-]|$)", Path(self.server.engine[1]).name)
+            if match:
+                flags += f' data-blocks="{match[1]}"'.encode()
         if self.server.worker:
             flags += f' data-gpu="{self.server.backend}"'.encode()
         self.reply(page.replace(b'<html lang="en"', b'<html lang="en"' + flags), "text/html")
@@ -136,7 +144,11 @@ class Viewer(BaseHTTPRequestHandler):
             message = ("Check your KataGo installation and model." if self.path == "/api/analyze"
                        else "Cannot reach the game service. Please try again later.")
             return self.json_reply({"error": message}, 502)
-        self.json_reply(result)
+        try:
+            self.json_reply(result)
+        except (BrokenPipeError, ConnectionResetError):
+            # The viewer can cancel while a native search is finishing.
+            return
 
 
 def make_server(port=8765, engine=None):
