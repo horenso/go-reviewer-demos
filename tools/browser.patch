@@ -1,5 +1,5 @@
 diff --git a/cpp/kataeval/kataeval.cpp b/cpp/kataeval/kataeval.cpp
-index 703702e..e086abd 100644
+index 703702e..a9d9bf0 100644
 --- a/cpp/kataeval/kataeval.cpp
 +++ b/cpp/kataeval/kataeval.cpp
 @@ -168,7 +168,7 @@ KATAEVAL_EXPORT int kgeLoad(const char* modelPath, int boardSize) {
@@ -49,7 +49,7 @@ index 703702e..e086abd 100644
 +    gBot->setPosition(pla,board,hist);
 +    SearchParams params = SearchParams::basicDecentParams();
 +    params.maxVisits = params.maxPlayouts = q.at("visits").get<int>();
-+    params.numThreads = 2;
++    params.numThreads = 1;
 +    gBot->setParamsNoClearing(params);
 +    gBot->genMoveSynchronous(pla,TimeControls());
 +    nlohmann::json row;

@@ -109,3 +109,11 @@ With Playwright and Chromium installed, run `python check_play.py URL cpu`
 against a static localhost server or use `server` against the native server.
 Use `gpu` with a WebGPU adapter. Changing settings stops an active match.
 Existing results remain labeled with their source until analyzed again.
+
+The browser build uses a single search thread and an independent inference
+thread. With multiple search threads the b10 model produced implausible scores
+on software WebGPU. Keep single-thread search until batched inference has
+been validated. On GPU startup the worker compares a test position's policy,
+win probability and lead against CPU. Auto retries on CPU if this check fails.
+The probe catches initialization errors but cannot guarantee numerical accuracy
+on every adapter. Use Browser CPU to double-check unexpected results.

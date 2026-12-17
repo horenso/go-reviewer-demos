@@ -637,11 +637,12 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
     worker = null;
     cancelJob?.();
   }
+  const engineKey = (q,backend)=>[backend,model.value,q.boardXSize,q.boardYSize].join("/");
   function browserRow(query, backend) {
-    const key = [backend,model.value,query.boardXSize,query.boardYSize].join("/");
+    const key = engineKey(query,backend);
     if (workerKey!==key || cancelJob) resetWorker();
     if (!worker) {
-      worker = new Worker("engine/worker.js");
+      worker = new Worker("engine/worker.js?v=2");
       workerKey = key;
     }
     return new Promise((resolve,reject)=>{
@@ -686,9 +687,23 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
       }
     }
     async function evaluate(q) {
-      try { return await browserRow(q,backend); }
+      try {
+        if (backend==="gpu" && (!worker || workerKey!==engineKey(q,backend))) {
+          $("#source").textContent = "Checking WebGPU against CPU…";
+          const test = {probe:true,boardXSize:q.boardXSize,boardYSize:q.boardYSize};
+          const reference = await browserRow(test,"cpu");
+          const result = await browserRow(test,"gpu");
+          if (result.some((v,i)=>!Number.isFinite(v) || Math.abs(v-reference[i])>(i===3 || i===4 ? 0.25:0.01))) {
+            resetWorker();
+            throw Error("WebGPU failed the accuracy check. Choose Browser CPU.");
+          }
+          $("#source").textContent = "Running KataGo on WebGPU…";
+        }
+        return await browserRow(q,backend);
+      }
       catch (error) {
         if (!auto || backend!=="gpu" || game.pending!==token) throw error;
+        $("#source").textContent = "WebGPU unavailable. Running on CPU…";
         cpuFallback = true;
         backend = "cpu";
         return browserRow(q,backend);
