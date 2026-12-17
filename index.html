@@ -243,9 +243,11 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
 <button>Find games</button>
 </form>
 <small id="server-help">Player search requires the <a href="https://github.com/horenso/go-reviewer-demos#optional-native-server">local server</a>.</small>
+<div hidden>
 <div class="rule"></div>
 <select id="sgf-sample" aria-label="Game archive"><option value="">Browse sample games</option></select>
 <div class="row"><select id="practice-game" aria-label="Choose a practice game"><option value="">Practice games</option></select><button id="sample-practice">Random</button></div>
+</div>
 </div></div>
 <p id="sgf-status" role="alert"></p>
 <div id="online"><div id="search-status" class="subtle" role="status"></div>

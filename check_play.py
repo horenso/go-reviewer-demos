@@ -24,7 +24,11 @@ def check(url="http://127.0.0.1:8765", engine="auto"):
         assert "Move 0 / 325" == page.inner_text("#sgf-count")
         assert page.is_hidden("#picker") and page.is_visible("#sgf-view")
         page.click("#choose")
-        page.select_option("#practice-game", "0")
+        assert page.is_hidden("#practice-game")
+        assert page.is_hidden("#sample-practice")
+        assert page.is_hidden("#sgf-sample")
+        # Use the retained fixture to test the graph and grades.
+        page.select_option("#practice-game", "0", force=True)
         assert "25 / 25" in page.inner_text("#line-progress")
         page.click("#win-cursor")
         assert page.input_value("#sgf-slider") == "12"
