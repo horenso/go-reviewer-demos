@@ -183,6 +183,31 @@ svg .lib-on-black{fill:#fff}svg .lib-on-white{fill:#191919}#sgf-board{max-width:
 #recent button{flex:none}
 header{flex-wrap:wrap}
 header div{min-width:min(160px,100%)}
+.pairing{display:flex;align-items:center;gap:14px;min-width:0}
+.person{display:flex;align-items:center;gap:9px;min-width:0}
+.player-name{overflow-wrap:anywhere;line-height:1.2}
+.portrait{position:relative;display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:50%;background:#cde4d9;color:#205443;font:650 18px system-ui}
+.white .portrait{background:#f3dfc5;color:#754221}
+.portrait img{position:absolute;width:100%;height:100%;inset:0;object-fit:cover;border-radius:50%}
+.portrait:after{content:"";position:absolute;bottom:-1px;right:-2px;background:#1f2726;border-radius:50%;width:13px;height:13px;border:2px solid #fffefa;box-shadow:0 0 0 1px #0002}
+.white .portrait:after{background:white;border-color:#aaa;border-width:1px}
+.rank{flex:none;padding:2px 6px;font:650 12px system-ui;letter-spacing:0;border-radius:6px;color:#245444;background:#e6efe8}
+.versus{font:500 13px Georgia,serif;color:#68756f}
+#sgf-meta{display:block;margin-top:8px}
+#matches button{display:flex;flex-direction:column;align-items:stretch;gap:12px;padding:14px;border-radius:14px}
+#matches .result-meta{display:flex;justify-content:space-between;font-size:12px;color:#586860}
+#matches .pairing{display:grid;grid-template-columns:1fr auto 1fr;gap:8px}
+#matches .portrait{width:34px;height:34px;font-size:15px}
+#matches .person{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:14px}
+#matches .portrait{grid-row:1/3}
+#matches .rank{justify-self:start}
+@media(max-width:780px){
+ header div{order:3;flex-basis:100%}
+ #sgf-title{justify-content:space-between;gap:6px}
+ .person{display:grid;grid-template-columns:auto 1fr;gap:4px 8px}
+ .portrait{grid-row:1/3;width:34px;height:34px;font-size:15px}
+ .rank{justify-self:start}
+}
 </style><script>
 if (!crossOriginIsolated && "serviceWorker" in navigator &&
     !document.documentElement.hasAttribute("data-server") && location.protocol!=="file:") {
@@ -1412,13 +1437,120 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
       }
     }
     drawLayers(el,g,margin,plans);
-    $("#sgf-title").textContent = practiceGames[game.sample]?.[0] || title;
+
     $("#sgf-meta").textContent = [date, game.sample==null && event, game.sample==null && w+"×"+h, game.root.RU?.[0], "Komi "+(game.root.KM?.[0]??7.5)].filter(Boolean).join(" \xB7 ");
     $("#sgf-count").textContent = `Move ${moves} / ${frames.at(-1).moves}` + (pass ? ` \xB7 ${color === "B" ? "Black" : "White"} passes` : "");
     $("#sgf-slider").max = frames.length - 1;
     $("#sgf-slider").value = position;
     $("#sgf-back").disabled = position === 0;
     $("#sgf-next").disabled = position === frames.length - 1;
+  }
+  function ogsProfiles(players) {
+    const profiles = {};
+    for (const color of ["black","white"]) {
+      const p = players?.[color];
+      if (p) profiles[color] = {icon:p.icon,ranking:p.ranking,professional:p.professional};
+    }
+    return profiles;
+  }
+  function rankText(profile) {
+    if (profile.rank) return profile.rank;
+    if (Number.isFinite(profile.foxDan) && profile.foxDan>=1 && profile.foxDan<=27)
+      return profile.foxDan<=18 ? (19-profile.foxDan)+"k" : (profile.foxDan-18)+"d";
+    if (!Number.isFinite(profile.ranking) || profile.professional) return "";
+    const n = Math.floor(profile.ranking);
+    return n<30 ? (30-n)+"k" : Math.min(9,n-29)+"d";
+  }
+  function avatarUrl(raw) {
+    if (typeof raw!=="string") return "";
+    try {
+      const url = new URL(raw);
+      if (url.protocol==="https:" && !url.username && !url.password && !url.port &&
+          ["user-uploads.online-go.com","secure.gravatar.com","www.gravatar.com","avata.foxwq.com"].includes(url.hostname))
+        return url.href;
+    } catch {}
+    return "";
+  }
+  function playerPair(container,names,profiles={}) {
+    container.replaceChildren();
+    container.classList.add("pairing");
+    for (const color of ["black","white"]) {
+      const profile = profiles[color] || {};
+      const name = names[color] || (color==="black"?"Black":"White");
+      const person = document.createElement("span");
+      person.className = "person "+color;
+      const avatar = document.createElement("span");
+      avatar.className = "portrait";
+      avatar.setAttribute("role","img");
+      avatar.setAttribute("aria-label",color);
+      avatar.textContent = Array.from(name.trim())[0]?.toUpperCase() || "?";
+      const src = avatarUrl(profile.icon);
+      if (src) {
+        const img = document.createElement("img");
+        img.alt = "";
+        img.referrerPolicy = "no-referrer";
+        if (src.includes(".gravatar.com/") || !navigator.userAgent.includes("Chrome/")) img.crossOrigin = "anonymous";
+        img.onerror = ()=>img.remove();
+        img.src = src;
+        avatar.append(img);
+      }
+      const label = document.createElement("span");
+      label.className = "player-name";
+      label.textContent = name;
+      person.append(avatar,label);
+      const rank = rankText(profile);
+      if (rank) {
+        const badge = document.createElement("span");
+        badge.className = "rank";
+        badge.textContent = rank;
+        badge.title = profile.ranking!=null && !profile.rank ? "Current OGS rank" : "Rank";
+        person.append(badge);
+      }
+      if (color==="white") {
+        const vs = document.createElement("span");
+        vs.className = "versus";
+        vs.textContent = "vs";
+        container.append(vs);
+      }
+      container.append(person);
+    }
+  }
+  function renderPlayers(target) {
+    if (target!==game) return;
+    const {root,profiles={}} = target;
+    if (target.sample!=null) {
+      $("#sgf-title").classList.remove("pairing");
+      $("#sgf-title").textContent = practiceGames[target.sample][0];
+      return;
+    }
+    const names = {}, details = {};
+    for (const color of ["black","white"]) {
+      const key = color==="black"?"B":"W";
+      names[color] = root["P"+key]?.[0];
+      const rank = root[key+"R"]?.[0]?.trim();
+      details[color] = {...profiles[color]};
+      if (rank && rank!=="?") details[color].rank = rank;
+    }
+    playerPair($("#sgf-title"),names,details);
+  }
+  async function enrichPlayers(target) {
+    const [service,id] = target.ref || [];
+    try {
+      if (service==="ogs" && !target.profiles) {
+        const response = await fetch(ogsBase+"/games/"+id,{credentials:"omit",signal:AbortSignal.timeout(10000)});
+        if (!response.ok) return;
+        target.profiles = ogsProfiles((await response.json()).players);
+      } else if (service==="fox" && served) {
+        target.profiles ||= {};
+        await Promise.all(["black","white"].map(async color=>{
+          const name = target.root[color==="black"?"PB":"PW"]?.[0];
+          if (!name || target.profiles[color]?.icon) return;
+          const {icon} = await api("fox-avatar",{name},12000).catch(()=>({}));
+          target.profiles[color] = {...target.profiles[color],icon};
+        }));
+      } else return;
+      renderPlayers(target);
+    } catch { /* Optional metadata must never block replay. */ }
   }
   function showReview() {
     syncLink(game.ref);
@@ -1448,12 +1580,15 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
     ++request;
     showReview();
   };
-  var loadGame = (text,sample,ref) => {
+  var loadGame = (text,sample,ref,profiles) => {
     game = readSgf(text);
     game.ref = ref;
     clearOnlineGame();
     searchStatus.textContent = "";
     game.sample = sample;
+    game.profiles = profiles;
+    renderPlayers(game);
+    enrichPlayers(game);
     layerInputs.forEach(input=>input.checked=false);
     $("#guide").open = false;
     if (sample>=2) $("#layer-aji").checked=true;
@@ -1632,7 +1767,7 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
     const data = await get("/players/"+user.id+"/games?ended__isnull=false&ordering=-ended&page_size=10&page="+page);
     return {more:!!data.next,games:data.results.filter(g=>g.ended && !g.private).map(g=>({
       service:"OGS",id:String(g.id),date:g.ended,size:g.width,height:g.height,
-      black:g.players?.black?.username,white:g.players?.white?.username
+      black:g.players?.black?.username,white:g.players?.white?.username,profiles:ogsProfiles(g.players)
     }))};
   }
   function updatePager() {
@@ -1670,19 +1805,10 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
       matches.replaceChildren();
       games.forEach((g,i)=>{
         const button = document.createElement("button");
-        button.innerHTML = '<small></small><span><time></time><strong></strong></span><small></small>';
-        button.firstChild.textContent = String(index*10+i+1).padStart(2,"0");
+        button.innerHTML = '<strong></strong><span class="result-meta"><time></time><span></span></span>';
         button.querySelector("time").textContent = g.date.replace("T"," ").slice(0,16);
-        const names = button.querySelector("strong");
-        for (const color of ["black","white"]) {
-          const stone = document.createElement("span");
-          stone.className = "stone "+color;
-          stone.setAttribute("role","img");
-          stone.setAttribute("aria-label",color+" ");
-          if (color==="white") names.append(" vs ");
-          names.append(stone,g[color] || color);
-        }
-        button.lastChild.textContent = g.size ? g.size+"×"+(g.height || g.size)+" ›" : "›";
+        playerPair(button.querySelector("strong"),g,g.profiles);
+        button.lastChild.lastChild.textContent = g.size ? g.size+"×"+(g.height || g.size)+" ›" : "›";
         button.title = "Replay "+g.service+" #"+g.id;
         button.onclick = () => openMatch(i,button);
         matches.append(button);
@@ -1722,7 +1848,7 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
       const text = await fetchRecord(item.service,item.id,item.path);
       if (!valid()) return;
       if (text.length>2e6) throw Error("This record is too large for the viewer.");
-      loadGame(text,null,[item.service.toLowerCase(),item.path || item.id]);
+      loadGame(text,null,[item.service.toLowerCase(),item.path || item.id],item.profiles);
       button.setAttribute("aria-current","true");
       clearArchive();
       practiceSelect.value = "";

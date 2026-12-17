@@ -39,13 +39,17 @@ def ogs_games(name, number):
             players = game.get("players") or {}
             records.append(dict(id=str(game["id"]), date=game["ended"],
                        size=game["width"], height=game["height"],
+                       profiles={c: {k: (players.get(c) or {}).get(k)
+                                     for k in ("icon", "ranking", "professional")}
+                                 for c in ("black", "white")},
                        black=(players.get("black") or {}).get("username"),
                        white=(players.get("white") or {}).get("username")))
     return records, bool(page.get("next"))
 
 
 def fox_games(name):
-    uid = query(FOX_USER, srcuid=0, username=name).get("uid")
+    user = query(FOX_USER, srcuid=0, username=name)
+    uid = user.get("uid")
     if not uid or str(uid) == "0":
         raise ValueError("No matching Fox username.")
     page = query(FOX + "List", dstuid=uid, type=1, lastcode=0)
@@ -57,6 +61,9 @@ def fox_games(name):
         if game.get("chessid"):
             yield dict(id=str(game["chessid"]), size=game.get("boardsize"),
                        date=(game.get("endtime") or game.get("starttime") or ""),
+                       profiles={c: dict(foxDan=game.get(c+"dan"),
+                                         icon=user.get("avatar_url") if str(game.get(c+"uid")) == str(uid) else None)
+                                 for c in ("black", "white")},
                        black=game.get("blackenname") or game.get("blacknick"),
                        white=game.get("whiteenname") or game.get("whitenick"))
 

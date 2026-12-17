@@ -69,10 +69,14 @@ class ViewerTests(unittest.TestCase):
     def test_ogs(self, query):
         games = [dict(id=i, width=19, height=19, players={}, ended="2026-01-02")
                  for i in range(14)]
+        games[1]["players"] = {"black": dict(username="Player", ranking=31, icon="https://user-uploads.online-go.com/a.png")}
         query.side_effect = [{"results": [{"username": "Player", "id": 25}]},
                              {"results": [dict(games[0], private=True), *games[1:3], *games[1:]]}]
         result = self.post("games", dict(service="OGS", name="Player"))
         self.assertEqual([g["id"] for g in result["games"]], list(map(str, range(1, 11))))
+        profile = result["games"][0]["profiles"]["black"]
+        self.assertEqual(profile["ranking"], 31)
+        self.assertEqual(profile["icon"], games[1]["players"]["black"]["icon"])
 
     @patch("connectors.query")
     def test_ogs_older_page(self, query):

@@ -51,6 +51,8 @@ def check(url="http://127.0.0.1:8765", engine="auto"):
             name="test.gib", mimeType="application/octet-stream", buffer=gib.encode("cp949")))
         page.wait_for_selector("#save-game")
         assert "흑" in page.inner_text("#sgf-title")
+        assert page.locator("#sgf-title .portrait").count() == 2
+        assert page.locator("#sgf-title img").count() == 0
         assert "Komi 6.5" in page.inner_text("#sgf-meta")
         assert page.inner_text("#sgf-count") == "Move 0 / 3"
         assert "White" in page.inner_text("#turn")

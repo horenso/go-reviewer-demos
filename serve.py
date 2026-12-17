@@ -59,11 +59,13 @@ class Viewer(BaseHTTPRequestHandler):
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
-        self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
+        policy = "credentialless" if "Chrome/" in self.headers.get("User-Agent", "") else "require-corp"
+        self.send_header("Cross-Origin-Embedder-Policy", policy)
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Content-Security-Policy",
-                         "default-src 'self'; connect-src 'self'; worker-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; "
+                         "default-src 'self'; connect-src 'self' https://online-go.com; "
+                         "img-src 'self' https://user-uploads.online-go.com https://*.gravatar.com https://avata.foxwq.com; worker-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; "
                          "style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'none'")
         self.end_headers()
         self.wfile.write(body)
@@ -105,7 +107,13 @@ class Viewer(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             if not isinstance(data, dict):
                 raise ValueError("Expected a JSON object.")
-            if self.path == "/api/pro":
+            if self.path == "/api/fox-avatar":
+                name = data["name"].strip()
+                if not 1 <= len(name) <= 80:
+                    raise ValueError("Invalid Fox username.")
+                profile = connectors.query(connectors.FOX_USER, srcuid=0, username=name)
+                result = {"icon": profile.get("avatar_url")}
+            elif self.path == "/api/pro":
                 result = connectors.pro_list(data["service"])
             elif self.path == "/api/games":
                 result = connectors.recent(data)

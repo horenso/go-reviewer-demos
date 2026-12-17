@@ -27,7 +27,8 @@ def summaries(games):
         path = f"{day.year}/{day.month}/{day.day}/{white}-{black}{suffix}.sgf"
         if PATH.fullmatch(path):
             rows[path] = dict(path=path, black=black, white=white, date=game["timestamp"],
-                              size=game.get("size"), id=game["timestamp"])
+                              size=game.get("size"), id=game["timestamp"],
+                              profiles={c: {"rank": players[c].get("rank")} for c in ("black", "white")})
     return list(rows.values())
 
 

@@ -10,7 +10,9 @@ self.addEventListener("fetch", event => {
     if (!response.ok) return response;
     const headers = new Headers(response.headers);
     headers.set("Cross-Origin-Opener-Policy","same-origin");
-    headers.set("Cross-Origin-Embedder-Policy","require-corp");
+    // OGS uploads lack CORP headers. Load cross-origin images without cookies.
+    const supportsCredentialless = /Chrome\//.test(navigator.userAgent);
+    headers.set("Cross-Origin-Embedder-Policy", supportsCredentialless ? "credentialless" : "require-corp");
     return new Response(response.body,{status:response.status,headers});
   })());
 });

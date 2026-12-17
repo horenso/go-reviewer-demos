@@ -8,6 +8,8 @@ opens by ID. Links reload the original game from the beginning. They exclude
 edits, engine results, account details and uploaded files. Localhost links
 require a viewer on the recipient’s machine at the same address.
 
+Public OGS and Fox games show profile pictures where available. Initials stand in for missing pictures. The viewer prefers ranks recorded in the game and uses connector ranks when available. Uploaded files trigger no profile lookups.
+
 **Recent pro replays** loads published records from KifuDepot and Tygem.
 The self-hosted server fetches the latest list on demand. Use **Refresh**
 to update it. These archives provide replays, without a live move stream.
