@@ -7,6 +7,7 @@ from urllib.request import Request, urlopen
 import kgs
 
 OGS = "https://online-go.com/api/v1"
+TYGEM = "https://service.tygem.com/service/gibo2/?seq="
 FOX_USER = "https://newframe.foxwq.com/cgi/QueryUserInfoPanel"
 FOX = "https://h5.foxwq.com/yehuDiamond/chessbook_local/YHWQFetchChess"
 
@@ -90,6 +91,13 @@ def record(data):
             raise ValueError("Invalid game ID.")
         if service == "OGS":
             text = read(f"{OGS}/games/{key}/sgf")
+        elif service == "Tygem":
+            page = read(TYGEM + key)
+            literal = re.search(r'\bvar\s+sgf\s*=\s*("(?:[^"\\]|\\.)*")\s*;', page)
+            if not literal:
+                raise ValueError("No public Tygem record found.")
+            text = json.loads(literal[1])
+            text = re.sub(r"\bRD\[(\d{4}-\d\d-\d\d)\]", r"DT[\1]", text, count=1)
         elif service == "Fox":
             text = query(FOX, chessid=key).get("chess", "").replace("KM[375]", "KM[7.5]", 1)
         else:

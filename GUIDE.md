@@ -1,5 +1,17 @@
 # Go Review guide
 
+## Tygem
+
+Choose **Tygem game** for an archive replay, or **Import Tygem** for a
+19×19 GIB file, SGF, or saved Tygem replay HTML page. The viewer converts
+GIB moves, passes, handicap and player names to a downloadable SGF. It
+assumes Korean rules and uses 6.5 komi (0.5 for handicap games) if missing.
+
+The local server also accepts public Tygem replay IDs and links such as
+`https://service.tygem.com/service/gibo2/?seq=38036`. Tygem blocks direct
+browser requests from GitHub Pages. Save the replay page as HTML and open
+it with **Import Tygem** instead. This connector does not sign into Tygem.
+
 ## OGS
 
 Choose **OGS game** for a sample, or **Import OGS** to open a public game

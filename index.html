@@ -77,10 +77,10 @@ svg .lib-on-black{fill:#fff}svg .lib-on-white{fill:#191919}#sgf-board{max-width:
 #matches strong{overflow-wrap:anywhere;font-weight:600}
 .stone{display:inline-block;width:.78em;height:.78em;border-radius:50%;border:1px solid #545b59;background:#222;margin-right:4px}
 .stone.white{background:white}
-:is(#fox-form,#ogs-form){display:flex;gap:8px}
-:is(#fox-form,#ogs-form) input{flex:1}
-:is(#fox-form,#ogs-form) button{flex:none;padding:8px 14px}
-:is(#fox-form,#ogs-form) input,#lookup input{font:inherit;border:1px solid #aaaea6;border-radius:6px;padding:6px;min-width:0}
+:is(#fox-form,#ogs-form,#tygem-form){display:flex;gap:8px}
+:is(#fox-form,#ogs-form,#tygem-form) input{flex:1}
+:is(#fox-form,#ogs-form,#tygem-form) button{flex:none;padding:8px 14px}
+:is(#fox-form,#ogs-form,#tygem-form) input,#lookup input{font:inherit;border:1px solid #aaaea6;border-radius:6px;padding:6px;min-width:0}
 #kgs-auth{flex-basis:100%;margin:0;padding:12px;border:1px solid #d5cdbf;border-radius:10px;min-width:0}
 #kgs-auth legend{font-weight:600}#kgs-auth label{display:inline-grid;gap:4px;max-width:100%;margin-right:8px}
 #lookup[hidden]{display:none}
@@ -133,6 +133,9 @@ svg .lib-on-black{fill:#fff}svg .lib-on-white{fill:#191919}#sgf-board{max-width:
  #turn{font-size:14px}
  .step button{padding:10px}
 }
+#tygem-panel{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}
+#tygem-panel label{min-width:0}
+#tygem-file{display:block;width:100%;margin-top:5px}
 </style><script>
 if (!crossOriginIsolated && "serviceWorker" in navigator &&
     !document.documentElement.hasAttribute("data-server") && location.protocol!=="file:") {
@@ -152,7 +155,7 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
 <div class="heading"><h1>Choose a game</h1><button id="resume" hidden>Resume review →</button></div>
 <div class="choices">
 <label class="upload" for="sgf-file">
-<input type="file" id="sgf-file" accept=".sgf,application/x-go-sgf">
+<input type="file" id="sgf-file" accept=".sgf,.gib,application/x-go-sgf">
 <svg viewBox="0 0 280 140" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
 <defs><pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#90b5a2"/></pattern></defs>
 <path fill="url(#grid)" d="M0 0h280v140H0z"/>
@@ -174,6 +177,15 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
 <input id="fox-id" required placeholder="Fox game ID or link" aria-label="Fox game ID or link" maxlength="2048">
 <button>Open</button>
 </form>
+<div class="row"><button id="sample-tygem">Tygem game <span>→</span></button><button id="tygem-toggle" aria-controls="tygem-panel" aria-expanded="false">Import Tygem</button></div>
+<div id="tygem-panel" hidden>
+<form id="tygem-form" hidden>
+<input id="tygem-id" required placeholder="Replay ID or link" aria-label="Tygem replay ID or link" maxlength="2048">
+<button>Open</button>
+</form>
+<label>Tygem GIB, SGF or saved replay page<input id="tygem-file" type="file" accept=".gib,.sgf,.html,.htm"></label>
+<small id="tygem-help">Replay links require the <a href="https://github.com/horenso/go-reviewer-demos#optional-native-server">local server</a>.</small>
+</div>
 <select id="sgf-sample" aria-label="Game archive"><option value="">Browse archive</option></select>
 <div class="rule"></div>
 <div class="row"><select id="practice-game" aria-label="Choose a practice game"><option value="">Practice games</option></select><button id="sample-practice">Random</button></div>
@@ -1256,22 +1268,88 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
   var fail = (err) => {
     $("#sgf-status").textContent = err.message;
   };
-  $("#sgf-file").onchange = async (e) => {
-    const id = ++request, file = e.target.files[0];
+  function convertGib(text) {
+    const fields = {};
+    const moves = [];
+    let handicap = 0, next = "B";
+    const invalid = ()=>{ throw Error("Invalid Tygem GIB record."); };
+    for (const raw of text.split(/[\r\n]+/)) {
+      const line = raw.trim();
+      const field = line.match(/^\\\[([A-Z]+)=(.*?)\\\]$/);
+      if (field) {
+        fields[field[1]] = field[2];
+        continue;
+      }
+      const [command,,,player,x,y] = line.split(/\s+/);
+      if (command==="INI") {
+        handicap = Number(player);
+        if (!Number.isInteger(handicap) || handicap<0 || handicap>9 || moves.length) invalid();
+        if (handicap>=2) next = "W";
+      } else if (command==="STO" || command==="SKI") {
+        const color = player==="1" ? "B" : player==="2" ? "W" : command==="SKI" ? next : null;
+        if (!color) invalid();
+        let point = "";
+        if (command==="STO") {
+          if (![x,y].every(v=>/^\d+$/.test(v) && Number(v)<19)) invalid();
+          point = axis[Number(x)]+axis[Number(y)];
+        }
+        moves.push(";"+color+"["+point+"]");
+        next = color==="B" ? "W" : "B";
+      }
+    }
+    if (!moves.length) invalid();
+    const tag = (key,value)=>value ? key+"["+value.replace(/[\\\]]/g,"\\$&")+"]" : "";
+    const black = fields.GAMEBLACKNAME || fields.GAMETAG?.match(/(?:^|,)A:([^,]+)/)?.[1];
+    const white = fields.GAMEWHITENAME || fields.GAMETAG?.match(/(?:^|,)B:([^,]+)/)?.[1];
+    const komi = fields.GAMEGONGJE ?? fields.GAMEINFOMAIN?.match(/GONGJE:(-?\d+)/)?.[1];
+    const date = (fields.GAMEDATE || fields.GAMEINFOSUB || fields.GAMETAG || "")
+      .match(/(\d{4})[-./] *(\d{1,2})[-./] *(\d{1,2})/);
+    let root = "(;GM[1]FF[4]CA[UTF-8]SZ[19]PC[Tygem]RU[Korean]KM["+
+      (Number.isFinite(Number(komi)) ? Number(komi)/10 : handicap>=2 ? 0.5 : 6.5)+"]";
+    root += tag("PB",black)+tag("PW",white);
+    if (date) root += "DT["+date.slice(1).map(n=>n.padStart(2,"0")).join("-")+"]";
+    if (handicap>=2) {
+      const stones = import_go_board.default.fromDimensions(19).getHandicapPlacement(handicap,{tygem:true});
+      root += "HA["+handicap+"]AB"+stones.map(([x,y])=>"["+axis[x]+axis[y]+"]").join("");
+    }
+    return root+moves.join("")+")";
+  }
+  function tygemFile(file,data) {
+    let source;
+    try { source = new TextDecoder("utf-8",{fatal:true}).decode(data); }
+    catch { source = new TextDecoder("euc-kr").decode(data); }
+    if (/\.gib$/i.test(file.name)) return convertGib(source);
+    // Read only the quoted SGF literal. Never execute imported HTML.
+    const literal = source.match(/\bvar\s+sgf\s*=\s*("(?:[^"\\]|\\.)*")\s*;/);
+    if (!literal) throw Error("No Tygem replay found in this page.");
+    const record = JSON.parse(literal[1]);
+    return record.replace(/\bRD\[(\d{4}-\d\d-\d\d)\]/,"DT[$1]");
+  }
+  $("#tygem-toggle").onclick = ()=>{
+    const panel = $("#tygem-panel");
+    panel.hidden = !panel.hidden;
+    $("#tygem-toggle").setAttribute("aria-expanded",String(!panel.hidden));
+  };
+  $("#tygem-file").onchange = e=>openFile(e.target);
+  $("#sgf-file").onchange = e=>openFile(e.target);
+  async function openFile(input) {
+    const id = ++request, file = input.files[0];
     if (!file) return;
-    e.target.value = "";
+    input.value = "";
     $("#sgf-status").textContent = "";
     try {
       if (file.size > 2e6) throw Error("Please choose an SGF under 2 MB.");
       const data = await file.arrayBuffer();
-      let text = new TextDecoder().decode(data);
+      const tygem = /\.(gib|html?)$/i.test(file.name);
+      let text = tygem ? tygemFile(file,data) : new TextDecoder().decode(data);
       const enc = text.slice(0, 2e3).match(/\bCA\[([^\]]+)\]/i)?.[1];
-      if (enc) try {
+      if (!tygem && enc) try {
         text = new TextDecoder(enc).decode(data);
       } catch {
       }
       if (id !== request) return;
       loadGame(text);
+      if (tygem) offerDownload(text,"Tygem.sgf");
       practiceSelect.value = "";
       clearArchive();
     } catch (err) {
@@ -1429,6 +1507,8 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
   };
   // Keima title records bundled for offline replay. URLs below link to the originals.
   const archiveRecords = {
+    "Tygem-38036.sgf": "(;GM[1]FF[4]GN[\uc81c31\uae30 \uc5ec\uc790\uad6d\uc218\uc804 \uacb0\uc2b93\uad6d]DT[2026-12-16]PC[\ud55c\uad6d\uae30\uc6d0]TM[30\ubd84+\ub9e4\uc21830\ucd08]LT[]LC[]KO[6.5]RE[239\uc218 \ud751\ubd88\uacc4\uc2b9]PB[Kim Eunji]BR[9\ub2e8]PW[Choi Jeong]HD[0]WR[9\ub2e8]SZ[19]OT[:]KM[6.5]HA[0];;B[pd];W[dp];B[pp];W[dc];B[cq];W[cp];B[dq];W[fq];B[fr];W[ep];B[gr];W[de];B[qf];W[jd];B[cj];W[ch];B[dl];W[nc];B[cd];W[cc];B[bq];W[hp];B[gm];W[jp];B[lc];W[fk];B[jc];W[ic];B[id];W[hc];B[kd];W[je];B[jb];W[kf];B[oc];W[fm];B[ej];W[gi];B[fh];W[dg];B[hd];W[gd];B[if];W[gc];B[gh];W[hi];B[fj];W[hk];B[cn];W[fi];B[ei];W[eh];B[jh];W[lg];B[ki];W[hh];B[nd];W[md];B[mc];W[ne];B[nb];W[mi];B[jf];W[ke];B[kk];W[mk];B[gk];W[gl];B[gj];W[il];B[hj];W[ij];B[ii];W[gg];B[jj];W[ik];B[ml];W[nl];B[ll];W[nk];B[fn];W[hm];B[gn];W[hn];B[ih];W[hg];B[em];W[mn];B[ln];W[lo];B[kn];W[mp];B[lh];W[mh];B[mm];W[nm];B[jn];W[iq];B[qn];W[pq];B[qq];W[oq];B[qr];W[lj];B[kj];W[fl];B[dn];W[bi];B[qk];W[qi];B[op];W[np];B[on];W[bp];B[go];W[ho];B[gp];W[gq];B[eq];W[fp];B[hr];W[hq];B[bj];W[qg];B[pf];W[rl];B[ql];W[rk];B[rm];W[rf];B[re];W[qj];B[ga];W[fa];B[hf];W[ib];B[ia];W[ha];B[hb];W[gb];B[ir];W[jr];B[sl];W[ld];B[nf];W[kc];B[kb];W[oe];B[pg];W[ng];B[qh];W[oi];B[of];W[mf];B[or];W[nr];B[pr];W[nq];B[ci];W[bh];B[gf];W[ff];B[aq];W[ao];B[bm];W[ri];B[rh];W[pm];B[sk];W[rj];B[qm];W[jm];B[ig];W[fg];B[km];W[jl];B[kl];W[sh];B[sg];W[ph];B[si];W[sj];B[sm];W[sh];B[rg];W[js];B[om];W[pl];B[pk];W[ol];B[pn];W[og];B[oj];W[nj];B[nn];W[mo];B[an];W[os];B[ps];W[ns];B[ai];W[ah];B[aj];W[ha];B[ge];W[fe];B[is];W[ja];B[kd];W[ie];B[he];W[kc];B[lb];W[qp];B[rp];W[oo];B[po];W[no];B[di];W[dh];B[ko];W[kp];B[si];W[pi];B[pe];W[ek];B[dk];W[kg];B[kh];W[bo];B[bn];W[in];B[jo];W[ka];B[la];W[ia];B[od];W[me];B[io]DT[2026-12-16])",
+    "Tygem-38035.sgf": "(;GM[1]FF[4]GN[\uc81c52\uae30 \uc77c\ubcf8\ucc9c\uc6d0\uc804 \ub3c4\uc8045\uad6d]DT[2026-12-15]PC[\ud55c\uad6d\uae30\uc6d0]TM[2\uc2dc\uac0455\ubd84]LT[60]LC[5]KO[6.5]RE[204\uc218 \ubc31\ubd88\uacc4\uc2b9]PB[Ichiriki Ryo]BR[9\ub2e8]PW[Iyama Yuta]HD[0]WR[9\ub2e8]SZ[19]OT[5:60]KM[6.5]HA[0];;B[qd];W[cc];B[dq];W[qq];B[cn];W[oc];B[pf];W[kc];B[nq];W[qn];B[po];W[op];B[dd];W[dc];B[pp];W[oq];B[pq];W[pr];B[qr];W[nr];B[rq];W[ro];B[qp];W[qk];B[mq];W[lq];B[no];W[mr];B[oo];W[jq];B[qj];W[pj];B[qi];W[pk];B[ed];W[ec];B[fd];W[be];B[pi];W[qc];B[rc];W[rd];B[rb];W[df];B[fg];W[fq];B[pm];W[oi];B[oh];W[nh];B[oj];W[ni];B[rk];W[rl];B[ql];W[rj];B[sk];W[sl];B[ok];W[sj];B[rk];W[sk];B[pl];W[ri];B[qg];W[rh];B[rg];W[sh];B[pn];W[qm];B[le];W[md];B[me];W[ne];B[nf];W[qe];B[pd];W[pe];B[re];W[od];B[sd];W[cq];B[cp];W[cr];B[dp];W[dr];B[jd];W[jc];B[dh];W[fo];B[fm];W[id];B[bg];W[bf];B[ie];W[hd];B[gf];W[cg];B[ch];W[bh];B[bi];W[ag];B[hp];W[ho];B[io];W[hn];B[jp];W[iq];B[lp];W[kp];B[ko];W[kq];B[ip];W[gp];B[hq];W[hr];B[gr];W[ir];B[in];W[hm];B[im];W[og];B[of];W[qh];B[rk];W[ph];B[gq];W[fr];B[hl];W[bj];B[ci];W[ai];B[ck];W[ki];B[li];W[lh];B[mh];W[eg];B[mi];W[he];B[eh];W[ff];B[fe];W[ef];B[ge];W[if];B[ig];W[jg];B[hg];W[fh];B[gg];W[jf];B[ld];W[lc];B[oe];W[ii];B[mc];W[gi];B[jh];W[ih];B[hi];W[hj];B[hh];W[ij];B[gj];W[mb];B[nd];W[nb];B[cd];W[bd];B[gk];W[fc];B[je];W[hf];B[kj];W[ji];B[np];W[or];B[bq];W[br];B[jk];W[lo];B[mp];W[nj];B[mk];W[bk];B[cl];W[bl];B[bm];W[pc];B[qf];W[bp];B[bo];W[aq];B[eq];W[kn];B[jo];W[fn];B[er];W[gs];B[es];W[fs];B[gm];W[il]DT[2026-12-15])",
     "OGS-60000000.sgf": "(;FF[4]\nCA[UTF-8]\nGM[1]\nDT[2023-12-22]\nPC[OGS: https://online-go.com/game/60000000]\nGN[\uce5c\uc120 \ub300\uad6d]\nPB[\ud669\ubcf4\ud0dc\uc724]\nPW[Echinops]\nBR[7k]\nWR[2d]\nTM[1200]OT[5x30 byo-yomi]\nRE[W+R]\nSZ[19]\nKM[7.5]\nRU[Chinese]\n\n;B[pp]\n(;W[dd]\n(;B[qd]\n(;W[dp]\n(;B[pl]\n(;W[od]\n(;B[lc]\n(;W[pf]\n(;B[oc]\n(;W[qq]\n(;B[pq]\n(;W[qp]\n(;B[qo]\n(;W[ro]\n(;B[qn]\n(;W[rn]\n(;B[qh]\n(;W[qm]\n(;B[pm]\n(;W[ql]\n(;B[pr]\n(;W[pk]\n(;B[qk]\n(;W[pn]\n(;B[po]\n(;W[on]\n(;B[ol]\n(;W[rk]\n(;B[qj]\n(;W[rj]\n(;B[qi]\n(;W[nc]\n(;B[pc]\n(;W[md]\n(;B[pe]\n(;W[oe]\n(;B[qf]\n(;W[pd]\n(;B[qe]\n(;W[nb]\n(;B[qb]\n(;W[ke]\n(;B[ic]\n(;W[gc]\n(;B[ie]\n(;W[lq]\n(;B[kd]\n(;W[ld]\n(;B[nn]\n(;W[jd]\n(;B[kc]\n(;W[je]\n(;B[hb]\n(;W[id]\n(;B[gb]\n(;W[fc]\n(;B[fb]\n(;W[eb]\n(;B[hc]\n(;W[hd]\n(;B[gd]\n(;W[ec]\n(;B[ge]\n(;W[dg]\n(;B[he]\n(;W[jg]\n(;B[gh]\n(;W[iq]\n(;B[mf]\n(;W[lf]\n(;B[mg]\n(;W[ji]\n(;B[de]\n(;W[ee]\n(;B[df]\n(;W[ef]\n(;B[cg]\n(;W[ch]\n(;B[bg]\n(;W[dh]\n(;B[bh]\n(;W[bi]\n(;B[ci]\n(;W[cj]\n(;B[cd]\n(;W[cc]\n(;B[bd]\n(;W[bc]\n(;B[be]\n(;W[cf]\n(;B[ce]\n(;W[di]\n(;B[bf]\n(;W[lb]\n(;B[kb]\n(;W[la]\n(;B[ka]\n(;W[mb]\n(;B[ia]\n(;W[jb]\n(;B[jc]\n(;W[hj]\n(;B[gj]\n(;W[gk]\n(;B[fj]\n(;W[hi]\n(;B[fg]\n(;W[fk]\n(;B[ej]\n(;W[ek]\n(;B[dj]\n(;W[dk]\n(;B[ck]\n(;W[cl]\n(;B[eg]\n(;W[bk]\n(;B[ne]\n(;W[nd]\n(;B[me]\n(;W[le]\n(;B[ih]\n(;W[jh]\n(;B[ig]\n(;W[gi]\n(;B[ii]\n(;W[ij]\n(;B[jf]\n(;W[lg]\n(;B[jj]\n(;W[mh]\n(;B[ng]\n(;W[nh]\n\n))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))",
     "OGS-50000000.sgf": "(;FF[4]\nCA[UTF-8]\nGM[1]\nDT[2023-01-08]\nPC[OGS: https://online-go.com/game/50000000]\nGN[\u89aa\u7766\u6226]\nPB[icus288]\nPW[IP_Maria]\nBR[7k]\nWR[10k]\nTM[120]OT[30 fischer]\nRE[B+R]\nSZ[9]\nKM[5.5]\nRU[Japanese]\nHA[4]\nAB[cc][gg][gc][cg]\n;W[gh]\n(;B[fg]\n(;W[fh]\n(;B[eh]\n(;W[hg]\n(;B[hf]\n(;W[hi]\n(;B[ig]\n(;W[hh]\n(;B[fi]\n(;W[gf]\n(;B[he]\n(;W[ff]\n(;B[eg]\n(;W[ef]\n(;B[df]\n(;W[ed]\n(;B[de]\n(;W[ec]\n(;B[ee]\n(;W[fe]\n(;B[fd]\n\n))))))))))))))))))))))",
     "Fox-1566701541010001283.sgf": "(;GM[1]FF[4]SZ[19]GN[2019\u4e2d\u4fe1\u5efa\u6295\u8bc1\u5238\u676f\u4e16\u754cAI\u516c\u5f00\u8d5b\u51b3\u8d5b\u7b2c4\u5c40]DT[2019-08-25]PB[FineArt]PW[Golaxy]BR[9\u6bb5]WR[9\u6bb5]KM[7.5]HA[0]RU[Chinese]AP[GNU Go:3.8]RE[W+R]TM[3600]TTT[40]AP[foxwq]RL[0];B[qd];W[dd];B[pq];W[dq];B[nd];W[po];B[qo];W[qn];B[qp];W[pn];B[nq];W[pj];B[cc];W[cd];B[dc];W[fc];B[ec];W[ed];B[fb];W[cl];B[gc];W[fd];B[bc];W[qg];B[cg];W[pd];B[pc];W[qc];B[oc];W[rd];B[qe];W[re];B[qb];W[rc];B[eg];W[hd];B[hc];W[id];B[gd];W[ge];B[fe];W[ff];B[he];W[gf];B[je];W[ef];B[ie];W[lf];B[qf];W[rf];B[oe];W[gh];B[cj];W[ld];B[ig];W[kc];B[pg];W[ph];B[og];W[ib];B[ic];W[jd];B[ke];W[le];B[ii];W[lh];B[gj];W[fj];B[mg];W[lg];B[gk];W[fi];B[dl];W[fk];B[cm];W[oh];B[nh];W[ni];B[gl];W[em];B[dm];W[kk];B[ep];W[eq];B[fp];W[fn];B[jl];W[co];B[kl];W[lk];B[fq];W[dn];B[el];W[fl];B[gm];W[fm];B[ho];W[jk];B[il];W[mp];B[mq];W[lp];B[mm];W[np];B[rn];W[rm];B[op];W[oo];B[lq];W[kp];B[kn];W[jn];B[cn];W[dp];B[eo];W[do];B[er];W[ip];B[hp];W[dr];B[di];W[iq];B[ik];W[hq];B[hh];W[dk];B[ek];W[bg];B[cf];W[dh];B[ch];W[jc];B[hb];W[ha];B[gb];W[bd];B[ro];W[ac];B[ab];W[ad];B[ba];W[in];B[go];W[nl];B[oi];W[gi];B[hi];W[jh];B[ji];W[ki];B[gq];W[pi];B[rl];W[jj];B[ij];W[kq];B[ll];W[nf];B[bo];W[bp];B[ng];W[qm];B[sm];W[rb];B[mc];W[bf];B[lc];W[ej];B[dj];W[bl];B[ck];W[ao];B[bn];W[al];B[bi];W[an];B[mk];W[pf];B[pe];W[mh];B[ap];W[aq];B[eh];W[kd];B[mf];W[ml];B[ce];W[be];B[rj];W[qk];B[rk];W[lr];B[mr];W[ri];B[qj];W[qi];B[ql];W[pl];B[mn];W[hr];B[ls];W[nm];B[kr];W[ln];B[nj];W[mi];B[nn];W[gn])",
@@ -1447,7 +1527,7 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
   const foxRecord = "https://h5.foxwq.com/yehuDiamond/chessbook_local/YHWQFetchChess?chessid=";
   function setupImport(key, service, label, pattern, hint) {
     const form = $("#"+key+"-form"), toggle = $("#"+key+"-toggle"), input = $("#"+key+"-id");
-    toggle.onclick = ()=>{
+    if (service!=="Tygem") toggle.onclick = ()=>{
       form.hidden = !form.hidden;
       toggle.setAttribute("aria-expanded",String(!form.hidden));
       if (!form.hidden) input.focus();
@@ -1481,6 +1561,11 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
       }
     };
   }
+  $("#tygem-form").hidden = !served;
+  $("#tygem-help").hidden = served;
+  if (served) setupImport("tygem","Tygem","Tygem",
+    /^(?:(?:https?:\/\/)?service\.tygem\.com\/service\/gibo2\/?\?seq=)?([0-9]{1,32})(?:[&#].*)?$/i,
+    "Enter a numeric Tygem replay ID or a gibo2 link.");
   setupImport("fox","Fox","Fox Go",/(?:^|[?&#]chessid=)([0-9]{1,32})(?=$|[&#])/i,
     "Enter a numeric Fox game ID or a link containing chessid.");
   setupImport("ogs","OGS","OGS",
@@ -1492,6 +1577,10 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
     pro: [
       ...[1, 2, 3, 4, 5].map((round) => [`2026 Gosei \xB7 Iyama vs Sada \xB7 Game ${round}`, `${proBase}Gosei/Title/Gos-2026-${round}.sgf`]),
       ...[5, 6, 7].map((round) => [`2026 Meijin \xB7 Shibano vs Ichiriki \xB7 Game ${round}`, `${proBase}Meijin/Title/Mei-2026-${round}.sgf`])
+    ],
+    tygem: [
+      ["Tygem · Kim Eunji vs Choi Jeong", "Tygem-38036.sgf"],
+      ["Tygem · Ichiriki Ryo vs Iyama Yuta", "Tygem-38035.sgf"]
     ],
     ogs: [
       ["OGS · 9×9 · icus288 vs IP_Maria", "OGS-50000000.sgf"],
@@ -1508,7 +1597,7 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
   };
   for (const [kind, games] of Object.entries(samples)) {
     const group = document.createElement("optgroup");
-    group.label = {pro:"2026 pro matches",kgs:"KGS archive picks",fox:"Fox Go archive picks",ogs:"OGS archive picks"}[kind];
+    group.label = {pro:"2026 pro matches",kgs:"KGS archive picks",fox:"Fox Go archive picks",ogs:"OGS archive picks",tygem:"Tygem archive picks"}[kind];
     for (const [name, url] of games) {
       const option = document.createElement("option");
       option.textContent = name;
@@ -1533,7 +1622,7 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
     $("#sgf-status").textContent = "";
     try {
       loadGame(record);
-      if (url.startsWith("Fox-") || url.startsWith("OGS-")) {
+      if (/^(Fox|OGS|Tygem)-/.test(url)) {
         $("#sample-info").hidden = true;
         offerDownload(record,url);
         return;

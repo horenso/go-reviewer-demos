@@ -34,6 +34,21 @@ class ViewerTests(unittest.TestCase):
             self.post("analyze", {})
         self.assertEqual(error.exception.code, 404)
 
+    @patch("connectors.read")
+    def test_tygem(self, read):
+        read.return_value = '<script>var sgf = "(;RD[2026-12-16]PB[김];B[pd])";</script>'
+        result = self.post("sgf", dict(service="Tygem", id="38036"))
+        read.assert_called_once_with("https://service.tygem.com/service/gibo2/?seq=38036")
+        self.assertEqual(result["sgf"], "(;DT[2026-12-16]PB[김];B[pd])")
+        read.return_value = "<html>No such replay</html>"
+        with self.assertRaises(HTTPError) as error:
+            self.post("sgf", dict(service="Tygem", id="1"))
+        self.assertEqual(error.exception.code, 400)
+        with self.assertRaises(HTTPError) as error:
+            self.post("sgf", dict(service="Tygem", id="1&seq=2"))
+        self.assertEqual(error.exception.code, 400)
+        self.assertEqual(read.call_count, 2)
+
     @patch("connectors.query")
     def test_ogs(self, query):
         games = [dict(id=i, width=19, height=19, players={}, ended="2026-01-02")

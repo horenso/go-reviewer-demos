@@ -15,6 +15,23 @@ def check(url="http://127.0.0.1:8765", engine="auto"):
         page.click("#sample-pro")
         assert page.is_hidden("#picker") and page.is_visible("#sgf-view")
         page.click("#choose")
+        page.click("#sample-tygem")
+        assert page.inner_text("#sgf-count") in ("Move 0 / 204", "Move 0 / 239")
+        page.click("#choose")
+        page.click("#tygem-toggle")
+        gib = ("\\[GAMEBLACKNAME=흑\\]\n\\[GAMEGONGJE=65\\]\n"
+               "INI 0 1 2 &4\nSTO 0 2 2 4 5\nSKI 0 3 1\nSTO 0 4 2 5 5")
+        page.set_input_files("#tygem-file", dict(
+            name="test.gib", mimeType="application/octet-stream", buffer=gib.encode("cp949")))
+        page.wait_for_selector("#save-game")
+        assert "흑" in page.inner_text("#sgf-title")
+        assert "Komi 6.5" in page.inner_text("#sgf-meta")
+        assert page.inner_text("#sgf-count") == "Move 0 / 3"
+        assert "White" in page.inner_text("#turn")
+        page.click("#sgf-next")
+        page.click("#sgf-next")
+        assert "passes" in page.inner_text("#sgf-count")
+        page.click("#choose")
         page.click("#sample-ogs")
         assert page.inner_text("#sgf-count") in ("Move 0 / 22", "Move 0 / 132")
         page.click("#choose")
