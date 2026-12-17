@@ -105,7 +105,9 @@ class Viewer(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             if not isinstance(data, dict):
                 raise ValueError("Expected a JSON object.")
-            if self.path == "/api/games":
+            if self.path == "/api/pro":
+                result = connectors.pro_list(data["service"])
+            elif self.path == "/api/games":
                 result = connectors.recent(data)
             elif self.path == "/api/sgf":
                 result = connectors.record(data)

@@ -1,5 +1,20 @@
 # Go Review guide
 
+## Game links
+
+Use **Copy link** to share a public game from the current viewer.
+For example, [OGS 50000000](https://horenso.github.io/go-reviewer-demos/?ogs=50000000)
+opens by ID. Links reload the original game from the beginning. They exclude
+edits, engine results, account details and uploaded files. Localhost links
+require a viewer on the recipient’s machine at the same address.
+
+**Recent pro replays** loads published records from KifuDepot and Tygem.
+The self-hosted server fetches the latest list on demand. Use **Refresh**
+to update it. These archives provide replays, without a live move stream.
+GitHub Pages shows the five most recent games per source at snapshot time.
+Run `python3 refresh_pro.py` and publish `latest.json` to update that snapshot.
+Older snapshot links may require the self-hosted viewer after replacement.
+
 ## Tygem
 
 Select **Tygem** under **Server** to open a

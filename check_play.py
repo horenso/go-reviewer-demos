@@ -16,6 +16,9 @@ def check(url="http://127.0.0.1:8765", engine="auto"):
         page.select_option("#pro-source", "KifuDepot")
         assert page.locator("#pro-game option").count() == 6
         page.click("#sample-pro")
+        assert "?pro=KD-" in page.url
+        page.reload(wait_until="networkidle")
+        assert page.is_visible("#copy-link")
         assert "KifuDepot" in page.inner_text("#sample-download")
         page.click("#choose")
         page.select_option("#pro-source", "CWI")
@@ -67,6 +70,7 @@ def check(url="http://127.0.0.1:8765", engine="auto"):
             name="tree.sgf", mimeType="text/plain",
             buffer=b"(;SZ[9];B[cc](;W[dd])(;W[ff]))"))
         page.wait_for_selector("#branches g")
+        assert page.is_hidden("#copy-link") and "?" not in page.url
         page.select_option("#engine", engine)
         page.select_option("#visits", "8")
         nodes = page.locator("#branches g")

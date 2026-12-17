@@ -35,6 +35,22 @@ class ViewerTests(unittest.TestCase):
         self.assertEqual(error.exception.code, 404)
 
     @patch("connectors.read")
+    def test_pro_list_and_record(self, read):
+        key = "pUgyV5QSIJ8cCqTY/qoC4Q=="
+        read.return_value = ('<tr><td class="td_ev"><a href="kifucontents.php?id='
+                             'pUgyV5QSIJ8cCqTY%2FqoC4Q%3D%3D">Cup</a></td>'
+                             '<td class="td_pb">A</td><td class="td_pw">B</td>'
+                             '<td class="td_dt">2026-01-01</td></tr>')
+        result = self.post("pro", dict(service="KifuDepot"))
+        self.assertEqual(result["games"][0]["id"], key)
+        read.return_value = '<textarea id="sgf" readonly>(;PB[A&amp;B];B[pd])</textarea>'
+        self.assertEqual(self.post("sgf", dict(service="KifuDepot", id=key))["sgf"],
+                         "(;PB[A&B];B[pd])")
+        with self.assertRaises(HTTPError):
+            self.post("sgf", dict(service="KifuDepot", id="../other"))
+        self.assertEqual(read.call_count, 2)
+
+    @patch("connectors.read")
     def test_tygem(self, read):
         read.return_value = '<script>var sgf = "(;RD[2026-12-16]PB[김];B[pd])";</script>'
         result = self.post("sgf", dict(service="Tygem", id="38036"))

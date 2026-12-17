@@ -177,6 +177,12 @@ svg .lib-on-black{fill:#fff}svg .lib-on-white{fill:#191919}#sgf-board{max-width:
 #lookup button{grid-area:1/2}
 #kgs-auth{grid-column:1/-1}
 #online:has(#matches[hidden]):has(#pager[hidden]):has(#search-status:empty){display:none}
+#recent{min-width:0}
+#recent .row{margin:8px 0}
+#recent select{width:100%;min-width:0}
+#recent button{flex:none}
+header{flex-wrap:wrap}
+header div{min-width:min(160px,100%)}
 </style><script>
 if (!crossOriginIsolated && "serviceWorker" in navigator &&
     !document.documentElement.hasAttribute("data-server") && location.protocol!=="file:") {
@@ -209,6 +215,9 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
 <div class="library">
 <div class="row"><strong>Pro games</strong><select id="pro-source" aria-label="Pro game source"><option value="">All sources</option></select></div>
 <div class="row"><select id="pro-game" aria-label="Choose a pro game"></select><button id="sample-pro" aria-label="Random pro game">Random</button></div>
+<details id="recent"><summary>Recent pro replays</summary>
+<div class="row"><select id="recent-service" aria-label="Recent replay source"><option>KifuDepot</option><option>Tygem</option></select><button id="refresh-pro">Refresh</button></div>
+<select id="recent-games" aria-label="Recent pro games"></select></details>
 <div class="rule"></div>
 <div class="row"><strong>Server</strong><select id="provider" aria-label="Go server"><option>OGS</option><option>Fox</option><option>KGS</option><option>Tygem</option></select></div>
 <form id="ogs-form" hidden>
@@ -258,6 +267,7 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
 <section id="sgf-view" hidden>
 <header><button id="choose">← Games</button>
 <div><h1 id="sgf-title" tabindex="-1"></h1><small id="sgf-meta"></small></div>
+<button id="copy-link" hidden>Copy link</button>
 <a id="save-game" hidden></a>
 <span id="sample-info" hidden><a id="sample-download" target="_blank" rel="noopener noreferrer"></a></span></header>
 <div class="workspace">
@@ -1411,6 +1421,7 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
     $("#sgf-next").disabled = position === frames.length - 1;
   }
   function showReview() {
+    syncLink(game.ref);
     $("#picker").hidden = true;
     tip.hidden = true;
     $("#sgf-view").hidden = false;
@@ -1420,6 +1431,7 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
     window.scrollTo(0,0);
   }
   $("#choose").onclick = ()=>{
+    syncLink(null);
     stopPlay();
     $("#sgf-view").hidden = true;
     $("#picker").hidden = false;
@@ -1436,8 +1448,9 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
     ++request;
     showReview();
   };
-  var loadGame = (text,sample) => {
+  var loadGame = (text,sample,ref) => {
     game = readSgf(text);
+    game.ref = ref;
     clearOnlineGame();
     searchStatus.textContent = "";
     game.sample = sample;
@@ -1709,7 +1722,7 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
       const text = await fetchRecord(item.service,item.id,item.path);
       if (!valid()) return;
       if (text.length>2e6) throw Error("This record is too large for the viewer.");
-      loadGame(text);
+      loadGame(text,null,[item.service.toLowerCase(),item.path || item.id]);
       button.setAttribute("aria-current","true");
       clearArchive();
       practiceSelect.value = "";
@@ -1802,7 +1815,7 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
         const text = await fetchRecord(service,id,service==="KGS"?id:undefined);
         if (!text || text.length>2e6) throw Error("Game unavailable.");
         if (token!==request) return;
-        loadGame(text);
+        loadGame(text,null,[key,id]);
         clearArchive();
         practiceSelect.value = "";
         $("#sgf-file").value = "";
@@ -1910,7 +1923,7 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
     practiceSelect.value = "";
     $("#sgf-status").textContent = "";
     try {
-      loadGame(record);
+      loadGame(record,null,origins.has(url)?["pro",url.split("/").pop()]:null);
       lastSample = url;
       const origin = origins.get(url);
       if (!url.startsWith("https://")) offerDownload(record,url);
@@ -1922,6 +1935,94 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
     }
   }
   proPicker.onchange = archivePicker.onchange = e=>showSample(e.target.value);
+  // Only public record identifiers belong in the address. Local files,
+  // analysis, player searches and edits never enter the link.
+  function syncLink(ref) {
+    const url = new URL(location.pathname,location.href);
+    if (ref) url.searchParams.set(ref[0],ref[1]);
+    if (location.protocol!=="file:") history.replaceState(null,"",url);
+    $("#copy-link").hidden = !ref || location.protocol==="file:";
+    $("#copy-link").textContent = "Copy link";
+  }
+  $("#copy-link").onclick = async ()=>{
+    const href = location.href;
+    try {
+      await navigator.clipboard.writeText(href);
+      if (location.href===href) $("#copy-link").textContent = "Copied";
+    } catch { window.prompt("Copy game link",href); }
+  };
+
+  const recentPicker = $("#recent-games");
+  let snapshot, listing = 0;
+  async function getSnapshot() {
+    if (!snapshot) {
+      const response = await fetch("./latest.json",{cache:"no-cache"});
+      if (!response.ok) throw Error("Archive unavailable.");
+      snapshot = await response.json();
+    }
+    return snapshot;
+  }
+  async function listRecent() {
+    const service = $("#recent-service").value, token = ++listing;
+    recentPicker.replaceChildren(new Option("Loading…",""));
+    try {
+      const data = served ? await api("pro",{service}) : await getSnapshot();
+      if (token!==listing) return;
+      const games = served ? data.games : data[service];
+      recentPicker.replaceChildren(new Option(served ? "Latest replays" : "Updated "+data.updated,""));
+      for (const g of games) recentPicker.add(new Option(g.title,g.id));
+    } catch {
+      if (token===listing) recentPicker.replaceChildren(new Option("Archive unavailable",""));
+    }
+  }
+  $("#recent").ontoggle = ()=>{ if ($("#recent").open) listRecent(); };
+  $("#recent-service").onchange = $("#refresh-pro").onclick = listRecent;
+  $("#refresh-pro").hidden = !served;
+  async function openRecent(service,id) {
+    const token = ++request;
+    $("#sgf-status").textContent = "Opening "+service+"…";
+    try {
+      const row = served ? await api("sgf",{service,id}) :
+        (await getSnapshot())[service].find(g=>g.id===id);
+      if (token!==request) return;
+      if (!row) throw Error("Replay outside the current snapshot. Try the local server.");
+      loadGame(row.sgf,null,[service.toLowerCase(),id]);
+      clearArchive();
+      offerDownload(row.sgf,service+"-"+id.replace(/\W/g,"")+".sgf");
+      $("#sample-info").hidden = false;
+      $("#sample-download").href = service==="Tygem" ?
+        "https://service.tygem.com/service/gibo2/?seq="+id :
+        "https://kifudepot.net/kifucontents.php?id="+encodeURIComponent(id);
+      $("#sample-download").textContent = service+" →";
+    } catch (e) { if (token===request) fail(e); }
+  }
+  recentPicker.onchange = ()=>{
+    if (recentPicker.value) openRecent($("#recent-service").value,recentPicker.value);
+    recentPicker.value = "";
+  };
+
+  function restoreLink() {
+    const params = new URLSearchParams(location.search);
+    if (params.has("pro")) {
+      const key = [...origins.keys()].find(k=>k.split("/").pop()===params.get("pro"));
+      if (key) showSample(key);
+      else fail(Error("Unknown pro record."));
+      return;
+    }
+    for (const service of ["KifuDepot","Tygem"]) {
+      const id = params.get(service.toLowerCase());
+      if (id) return openRecent(service,id);
+    }
+    for (const key of ["ogs","fox","kgs"]) {
+      if (!params.has(key)) continue;
+      provider.value = {ogs:"OGS",fox:"Fox",kgs:"KGS"}[key];
+      resetSearch();
+      $("#"+key+"-id").value = params.get(key);
+      $("#"+key+"-form").requestSubmit();
+      return;
+    }
+  }
+  restoreLink();
 })();
 </script><!-- @sabaki/go-board license
 MIT License
