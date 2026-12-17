@@ -61,9 +61,24 @@ Choose **Corner approach**. Advance to move 10 and switch between Territory and 
 
 For **Aji**, choose **9×9 · Aji trigger**. Step through White C5, Black G6 and White D4. Switch to **9×9 · Aji control** and watch what happens when White starts at H2 instead. Compare Captures on the last move of each line. These lessons are scripted from the [research experiment](https://github.com/horenso/go-reviewer-research/blob/main/research/katago-aji-experiment/README.md). Their forecasts are separate lightweight runs.
 
-## Uploaded games
+## Pro games
 
-The standalone page supports main-line replay, liberties, captures, liberty-based strength and shared-liberty hints for possible cuts and connections. The latter two are prompts to read further. Choose **Random 2026 pro game** or select a specific Gosei or Meijin match to replay it immediately. All eight records from [Keima](https://keima.net/go/games/) are bundled for offline use. The two **Random KGS game** samples are also bundled for offline replay with chat comments removed. Original records are linked beside the picker.
+Choose a source under **Pro games**, then browse matches or choose **Random**.
+**All sources** draws from 19 bundled records. The link in the analysis
+header opens the original record or replay. The collection is curated and
+does not refresh automatically.
+
+| Source | Games | Coverage |
+| --- | ---: | --- |
+| [Keima](https://keima.net/go/games/) | 8 | Japanese Gosei and Meijin title matches |
+| [KifuDepot](https://kifudepot.net/) | 5 | Chinese A League, Women’s Mingren, Women’s Kisei playoff and Taiwan–Korea exchange |
+| [Tygem](https://www.tygem.com/) | 2 | Women’s Kuksu and Japanese Tengen finals |
+| [CWI · A. E. Brouwer’s Games by Shusaku](https://homepages.cwi.nl/~aeb/go/games/games/Shusaku/) | 4 | The ear-reddening game, two castle games and a draw against Ota Yuzo |
+
+The CWI copies use zero komi and Japanese rules for modern engine analysis.
+The KifuDepot copies use romanized player names and event labels. Where
+rules were absent, the analysis presets use Chinese rules for Chinese events,
+Japanese rules for the Kisei playoff and Korean rules for the exchange.
 
 ## GPU servers
 

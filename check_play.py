@@ -12,7 +12,16 @@ def check(url="http://127.0.0.1:8765", engine="auto"):
         page.goto(url, wait_until="networkidle")
         assert page.evaluate("crossOriginIsolated")
         assert page.is_visible("#picker") and page.is_hidden("#sgf-view")
+        assert page.locator("#pro-game option").count() == 20
+        page.select_option("#pro-source", "KifuDepot")
+        assert page.locator("#pro-game option").count() == 6
         page.click("#sample-pro")
+        assert "KifuDepot" in page.inner_text("#sample-download")
+        page.click("#choose")
+        page.select_option("#pro-source", "CWI")
+        page.select_option("#pro-game", index=1)
+        assert "Komi 0" in page.inner_text("#sgf-meta")
+        assert "Move 0 / 325" == page.inner_text("#sgf-count")
         assert page.is_hidden("#picker") and page.is_visible("#sgf-view")
         page.click("#choose")
         page.click("#sample-tygem")
