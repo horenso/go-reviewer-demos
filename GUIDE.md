@@ -1,5 +1,13 @@
 # Go Review guide
 
+## Fox Go
+
+Choose **Fox Go game** for a replay from the 2019 FineArt–Golaxy final,
+or choose **Import Fox Go** and paste a numeric game ID or a link containing
+`chessid=`. The static viewer requests the record directly from FoxWQ.
+For username search, use the local server. If Fox is unavailable, upload
+an exported SGF.
+
 ## Linux server
 
 Run `python3 start.py` from the checkout on x86-64 Linux with glibc, Bash, Python 3.9+ and the standard venv module. The app uses the Python standard library. The browser can run on any platform. Use `--open` to launch a browser on a Linux desktop, or `--port 8766` to change the listening port.

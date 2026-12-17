@@ -15,6 +15,14 @@ def check(url="http://127.0.0.1:8765", engine="auto"):
         page.click("#sample-pro")
         assert page.is_hidden("#picker") and page.is_visible("#sgf-view")
         page.click("#choose")
+        page.click("#sample-fox")
+        assert page.is_visible("#save-game")
+        assert page.inner_text("#sgf-count") in ("Move 0 / 208", "Move 0 / 246")
+        page.click("#choose")
+        page.click("#fox-toggle")
+        page.fill("#fox-id", "invalid")
+        page.press("#fox-id", "Enter")
+        assert "numeric" in page.inner_text("#sgf-status")
         page.set_input_files("#sgf-file", dict(
             name="tree.sgf", mimeType="text/plain",
             buffer=b"(;SZ[9];B[cc](;W[dd])(;W[ff]))"))
