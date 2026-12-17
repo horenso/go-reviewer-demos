@@ -1,18 +1,24 @@
 """Optional browser smoke test. Start the server with KataGo and install Playwright."""
+import sys
 from playwright.sync_api import sync_playwright
 
 
-def check():
+def check(url="http://127.0.0.1:8765", engine="auto"):
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path="/usr/bin/chromium")
         page = browser.new_page()
         errors = []
         page.on("pageerror", lambda error: errors.append(error))
-        page.goto("http://127.0.0.1:8765")
+        page.goto(url)
+        if not page.evaluate("crossOriginIsolated"):
+            page.wait_for_load_state("networkidle")
+            assert page.evaluate("crossOriginIsolated")
         page.set_input_files("#sgf-file", dict(
             name="tree.sgf", mimeType="text/plain",
             buffer=b"(;SZ[9];B[cc](;W[dd])(;W[ff]))"))
         page.wait_for_selector("#branches g")
+        page.select_option("#engine", engine)
+        page.select_option("#visits", "8")
         nodes = page.locator("#branches g")
         assert nodes.count() == 4
         page.click("#sgf-next")
@@ -22,6 +28,13 @@ def check():
         page.wait_for_selector("#analyze:enabled", timeout=200000)
         assert "Move 3" in page.inner_text("#sgf-count"), page.inner_text("#source")
         assert nodes.count() == 6
+        print(page.inner_text("#engine-note"))
+        page.select_option("#opponent", "")
+        page.click("#analyze")
+        page.wait_for_selector("#analyze:enabled", timeout=200000)
+        assert "visits" in page.inner_text("#stats"), page.inner_text("#source")
+        page.check("#layer-volatility")
+        page.check("#layer-direction")
         page.click('[aria-label="2 W D6"]')
         assert page.input_value("#opponent") == ""
         assert "Move 2 / 2" in page.inner_text("#sgf-count")
@@ -33,4 +46,4 @@ def check():
 
 
 if __name__ == "__main__":
-    check()
+    check(*sys.argv[1:])

@@ -1,6 +1,24 @@
 # Go Review
 
-Linux server only (x86-64, glibc). Requires Python 3.9+ with `venv`.
+[Open Go Review](https://horenso.github.io/go-reviewer-demos/) and choose a game.
+The KataGo selector below the board controls both Analyze position and play.
+
+- Auto prefers a configured server, then browser WebGPU, then browser CPU.
+- Browser GPU and CPU run KataGo on your device. The first request downloads
+  the WebAssembly engine and your selected model (b6 or b10). Models are cached
+  when browser storage is available. Start with 8 visits on slower devices.
+- Server uses the native engine configured by the host. Off keeps manual play
+  and recorded analysis available.
+
+Browser engines require a modern browser with WebAssembly threads. The static
+site uses a scoped service worker to enable isolation and may reload once on
+first visit. Use HTTPS or localhost. Direct file access supports manual review.
+The displayed visits/s is measured per completed request. Browser timing starts
+after model loading, while server timing includes the round trip and startup.
+
+## Optional native server
+
+Requires x86-64 Linux, glibc and Python 3.9+ with `venv`.
 
 ```sh
 python3 start.py --gpu cuda    # NVIDIA with CUDA 12.8 and cuDNN 9.8

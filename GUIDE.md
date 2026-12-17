@@ -81,3 +81,31 @@ See the [visualization guide](https://github.com/horenso/go-reviewer-research/bl
 ## Development
 
 `serve.py` serves the viewer and three same-origin JSON POST endpoints. `/api/games` lists recent games, `/api/sgf` retrieves a record and `/api/analyze` runs when an engine is configured. `connectors.py` normalizes provider results and `kgs.py` handles KGS sessions. Run `.venv/bin/python -m unittest` on Linux for offline tests with simulated upstream responses.
+
+## Rebuilding the browser engine
+
+The committed worker uses [saigo-online/katago-webgpu](https://github.com/saigo-online/katago-webgpu)
+with a small adapter to upstream Search::getAnalysisJson. Both g170 networks
+come from that commit's cpp/tests/models directory. See engine/LICENSE and
+engine/NOTICES.txt. Eigen 3.4.0 headers are used unmodified.
+
+With Emscripten SDK 7.0.5 installed and activated and Eigen 3.4.0 installed
+(set EIGEN_DIR for a nonstandard include path), run from this checkout:
+
+```sh
+out=$PWD
+src=$(mktemp -d)
+git clone https://github.com/saigo-online/katago-webgpu "$src"
+cd "$src"
+git checkout d5ad1c0423dba989c60a2f06b1848e7eec2b5941
+git apply "$out/tools/browser.patch"
+EMSDK_DIR="$EMSDK" MT=1 bash scripts/build-eval.sh
+cp web/demo/kataeval-mt.{js,wasm} "$out/engine/"
+cp cpp/tests/models/g170-b6c96-s175395328-d26788732.bin.gz "$out/engine/b6.bin.gz"
+cp cpp/tests/models/g170e-b10c128-s1141046784-d204142634.bin.gz "$out/engine/b10.bin.gz"
+```
+
+With Playwright and Chromium installed, run `python check_play.py URL cpu`
+against a static localhost server or use `server` against the native server.
+Use `gpu` with a WebGPU adapter. Changing settings stops an active match.
+Existing results remain labeled with their source until analyzed again.

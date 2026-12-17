@@ -37,7 +37,19 @@ svg .lib-on-black{fill:#fff}svg .lib-on-white{fill:#191919}#sgf-board{max-width:
 #branches g:hover circle,#branches g:focus circle{stroke:#d57529;stroke-width:3}
 #branches text{font:11px system-ui}
 #turn{font-weight:600}
-</style></head>
+</style><script>
+if (!crossOriginIsolated && "serviceWorker" in navigator &&
+    !document.documentElement.hasAttribute("data-server") && location.protocol!=="file:") {
+  // Activate isolation once, before a game is opened. Avoid a reload loop
+  // on browsers that cannot isolate this page.
+  if (!navigator.serviceWorker.controller) {
+    navigator.serviceWorker.addEventListener("controllerchange",()=>{
+      if (document.querySelector("#sgf-view")?.hidden !== false) location.reload();
+    },{once:true});
+  }
+  navigator.serviceWorker.register("./isolation.js").catch(console.warn);
+}
+</script></head>
 <body><main><header><div class="tag">Go research prototype</div><h1>Go Review Demo</h1><p>Open an SGF or choose a sample, then try a visualization.</p></header>
 <section id="game-replay" class="panel" style="margin-top:24px" aria-label="SGF replay">
 <h2>Replay a game</h2><p>Open an SGF from your device. Practice games include recorded KataGo analysis. Uploaded games stay on your device.</p>
@@ -85,6 +97,23 @@ svg .lib-on-black{fill:#fff}svg .lib-on-white{fill:#191919}#sgf-board{max-width:
 <div id="board-panel"><svg id="sgf-board" role="img" aria-label="SGF Go board"></svg>
 </div>
 <div class="step"><button id="sgf-back">Back</button><button id="sgf-next">Next move</button><input id="sgf-slider" type="range" min="0" value="0" aria-label="Go to move"><span id="sgf-count" aria-live="polite"></span></div>
+<div class="controls">
+<label>KataGo <select id="engine">
+<option value="auto">Auto</option>
+<option value="gpu">Browser · GPU</option>
+<option value="cpu">Browser · CPU</option>
+<option value="server">Server</option>
+<option value="off">Off</option>
+</select></label>
+<label id="model-label">Model <select id="model">
+<option value="b6">Fast · b6 (4 MB)</option>
+<option value="b10">Stronger · b10 (11 MB)</option>
+</select></label>
+<label id="visit-label">Visits <select id="visits">
+<option>8</option><option>16</option><option selected>32</option><option>64</option><option>128</option>
+</select></label>
+</div>
+<small id="engine-note" role="status"></small>
 <div class="controls"><span id="turn"></span><button id="pass">Pass</button>
 <select id="opponent" aria-label="Opponent"><option value="">Play both sides</option><option value="W">Play Black vs KataGo</option><option value="B">Play White vs KataGo</option></select>
 <span id="play-status" role="status"></span></div>
@@ -597,7 +626,80 @@ svg .lib-on-black{fill:#fff}svg .lib-on-white{fill:#191919}#sgf-board{max-width:
   const columns = "ABCDEFGHJKLMNOPQRST";
   const coord = ([x,y]) => columns[x] + (game.h-y);
   const indexOfMove = m => (game.h-Number(m.slice(1)))*game.w + columns.indexOf(m[0]);
-  const local = document.documentElement.hasAttribute("data-local");
+  const native = document.documentElement.hasAttribute("data-local");
+  const mode = $("#engine"), model = $("#model"), visits = $("#visits");
+  const selected = ()=>mode.value==="auto" && native ? "server" : mode.value;
+  let local = true, worker, workerKey, cancelJob, cpuFallback = false;
+  mode.querySelector('[value="server"]').disabled = !native;
+  if (native) visits.value = "64";
+  function resetWorker() {
+    worker?.terminate();
+    worker = null;
+    cancelJob?.();
+  }
+  function browserRow(query, backend) {
+    const key = [backend,model.value,query.boardXSize,query.boardYSize].join("/");
+    if (workerKey!==key || cancelJob) resetWorker();
+    if (!worker) {
+      worker = new Worker("engine/worker.js");
+      workerKey = key;
+    }
+    return new Promise((resolve,reject)=>{
+      const timer = setTimeout(()=>finish(null,"KataGo timed out. Try fewer visits or Browser CPU."),180000);
+      function finish(row,error) {
+        clearTimeout(timer);
+        cancelJob = null;
+        if (error) {
+          resetWorker();
+          reject(Error(error));
+        } else resolve(row);
+      }
+      cancelJob = ()=>finish(null,"Cancelled");
+      worker.onmessage = ({data})=>finish(data.row,data.error);
+      worker.onerror = e=>finish(null,e.message || "Browser engine failed to load.");
+      worker.postMessage({...query,mode:backend,model:model.value});
+    });
+  }
+  async function runEngine(query,token,previous) {
+    query.visits = Number(visits.value);
+    const n = query.moves.length;
+    if (selected()==="server") {
+      const start = performance.now();
+      const rows = await api("analyze",query,200000);
+      const rate = Object.values(rows).reduce((sum,r)=>sum+r.rootInfo.visits,0)*1000/(performance.now()-start);
+      for (const row of Object.values(rows)) {
+        row.source = "Server · "+(document.documentElement.dataset.gpu || "CPU");
+        row.rate = rate.toFixed(1);
+      }
+      return rows;
+    }
+    if (!crossOriginIsolated) throw Error("Browser threads unavailable. Reload over HTTPS or localhost with isolation enabled.");
+    const auto = selected()==="auto";
+    let backend = auto ? (navigator.gpu && !cpuFallback ? "gpu":"cpu") : selected();
+    if (backend==="gpu" && !worker) {
+      const adapter = await navigator.gpu?.requestAdapter().catch(()=>null);
+      if (game.pending!==token) throw Error("Cancelled");
+      if (!adapter || (auto && adapter.info?.isFallbackAdapter)) {
+        if (!auto) throw Error("WebGPU unavailable. Choose Browser CPU.");
+        cpuFallback = true;
+        backend = "cpu";
+      }
+    }
+    async function evaluate(q) {
+      try { return await browserRow(q,backend); }
+      catch (error) {
+        if (!auto || backend!=="gpu" || game.pending!==token) throw error;
+        cpuFallback = true;
+        backend = "cpu";
+        return browserRow(q,backend);
+      }
+    }
+    const rows = {[n]:await evaluate(query)};
+    if (previous && n && game.pending===token)
+      rows[n-1] = await evaluate({...query,moves:query.moves.slice(0,-1)});
+    return rows;
+  }
+
   function queryForFrame() {
     const {w,h,frames,root} = game;
     let start = position;
@@ -620,9 +722,26 @@ svg .lib-on-black{fill:#fff}svg .lib-on-white{fill:#191919}#sgf-board{max-width:
   }
   const current = () => game.frames[position];
   const opponent = $("#opponent");
-  opponent.disabled = !local;
-  if (!local) opponent.options[0].textContent = "Play both sides · KataGo offline";
+  function engineSettings() {
+    const server = selected()==="server";
+    local = selected()!=="off";
+    $("#model-label").hidden = !local || server;
+    $("#visit-label").hidden = !local;
+    opponent.disabled = !local;
+    $("#engine-note").textContent = !local ? "Manual play only." :
+      server ? "Self-hosted KataGo · "+(document.documentElement.dataset.gpu || "CPU") :
+      (selected()==="auto" ? "Browser · WebGPU if available, otherwise CPU. " : "")+
+      "Model downloads on first use. Positions stay on this device.";
+    resetWorker();
+    if (game) {
+      stopPlay();
+      drawGame();
+    }
+  }
+  mode.onchange = model.onchange = visits.onchange = engineSettings;
+  engineSettings();
   function stopPlay(message="") {
+    if (cancelJob) resetWorker();
     opponent.value = "";
     game.message = message;
     game.error = "";
@@ -697,12 +816,18 @@ svg .lib-on-black{fill:#fff}svg .lib-on-white{fill:#191919}#sgf-board{max-width:
     drawGame();
     try {
       const query = queryForFrame();
-      const rows = await api("analyze",query,200000);
+      const settings = [selected(),model.value,visits.value].join("/");
+      const rows = await runEngine(query,token,!reply && frame.parent?.row?.settings!==settings);
       if (game!==target || target.pending!==token) return;
       const n = query.moves.length;
+      for (const row of Object.values(rows)) row.settings = settings;
       frame.row = rows[n];
       frame.recorded = false;
-      if (n && !frame.parent.row) frame.parent.row = rows[n-1];
+      $("#engine-note").textContent = frame.row.source+" · "+frame.row.rate+" visits/s (last request)";
+      if (n && rows[n-1] && frame.parent.row?.settings!==settings) {
+        frame.parent.row = rows[n-1];
+        frame.parent.recorded = false;
+      }
       if (reply) {
         const move = frame.row?.moveInfos?.[0]?.move;
         const vertex = move && frame.board.parseVertex(move);
@@ -735,7 +860,7 @@ svg .lib-on-black{fill:#fff}svg .lib-on-white{fill:#191919}#sgf-board{max-width:
     maybeReply();
   };
   function humanMove(vertex) {
-    if (opponent.value===current().turn) return;
+    if (game.busy || opponent.value===current().turn) return;
     try {
       play(vertex);
       maybeReply();
@@ -753,20 +878,20 @@ svg .lib-on-black{fill:#fff}svg .lib-on-white{fill:#191919}#sgf-board{max-width:
   function drawLayers(el,g,margin,plans) {
     const {w,h,frames,results,sample,root} = game;
     const {board,moves,captured=[]} = frames[position];
-    const row = results[position], prev = results[position-1];
+    const row = results[position], prior = results[position-1];
+    const prev = !frames[position].setup && prior?.source===row?.source ? prior : null;
     const info = row?.rootInfo;
     const lead = x => (x>=0?"B +":"W +")+Math.abs(x).toFixed(1);
     const pct = x => (100*x).toFixed(1)+"%";
     $("#stats").textContent = info ?
       [info.currentPlayer+" to play",lead(info.scoreLead),"Black win "+pct(info.winrate),
-       info.visits+" visits",prev?"Black Δ "+(info.scoreLead-prev.rootInfo.scoreLead).toFixed(1):""].filter(Boolean).join("  ·  ")
+       info.visits+" visits",row.source,prev?"Black Δ "+(info.scoreLead-prev.rootInfo.scoreLead).toFixed(1):""].filter(Boolean).join("  ·  ")
       : "Board only  ·  "+chains(board,w,h).length+" chains";
     $("#analyze").hidden = !local;
     $("#analyze").disabled = !!game.busy;
     $("#source").textContent = game.error || (game.busy ? "Running KataGo locally…" :
       frames[position].recorded ? "Recorded KataGo 1.16.5 · g170e b10 · Chinese · 7.5 komi" :
-      (local ? "Local KataGo · "+(document.documentElement.dataset.gpu ? document.documentElement.dataset.gpu+" · " : "")+(root.RU?.[0]||"Chinese (default)")+" · komi "+(root.KM?.[0]??"7.5 (default)") :
-      "KataGo is not configured. Practice games include recorded analysis."));
+      [row?.source,root.RU?.[0]||"Chinese (default)","komi "+(root.KM?.[0]??"7.5 (default)")].filter(Boolean).join(" · "));
     const center = i => [margin+i%w*g,margin+Math.floor(i/w)*g];
     const ring = (i,stroke,r=14) => {
       const [cx,cy] = center(i);
@@ -894,7 +1019,7 @@ svg .lib-on-black{fill:#fff}svg .lib-on-white{fill:#191919}#sgf-board{max-width:
     drawTree();
     const turn = current().turn;
     $("#turn").textContent = (turn==="B"?"Black":"White")+" to play";
-    $("#pass").disabled = opponent.value===turn;
+    $("#pass").disabled = !!game.busy || opponent.value===turn;
     $("#play-status").textContent = game.message || "";
     const { w, h, title, frames, date, event } = game;
     const { board, moves, last, pass, color } = frames[position];

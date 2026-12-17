@@ -30,7 +30,10 @@ def analyze(data, engine, worker=None):
         "initialPlayer", "initialStones", "moves", "boardXSize", "boardYSize",
         "rules", "komi")}
     size = len(query["moves"])
-    query.update(id="viewer", maxVisits=64, includeOwnership=True,
+    visits = data.get("visits", 64)
+    if visits not in (8, 16, 32, 64, 128):
+        raise ValueError("Invalid visit limit")
+    query.update(id="viewer", maxVisits=int(visits), includeOwnership=True,
                  includeOwnershipStdev=True, includeMovesOwnership=True, includePolicy=True,
                  analyzeTurns=list(range(max(0, size - 1), size + 1)))
     if worker:
@@ -55,10 +58,12 @@ class Viewer(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Content-Security-Policy",
-                         "default-src 'self'; connect-src 'self'; script-src 'unsafe-inline'; "
+                         "default-src 'self'; connect-src 'self'; worker-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; "
                          "style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'none'")
         self.end_headers()
         self.wfile.write(body)
@@ -71,7 +76,17 @@ class Viewer(BaseHTTPRequestHandler):
         return self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}")
 
     def do_GET(self):
-        if not self.local_host() or self.path.split("?")[0] not in ("/", "/index.html"):
+        path = self.path.split("?")[0]
+        if not self.local_host():
+            return self.send_error(404)
+        assets = {"/engine/worker.js": "text/javascript",
+                  "/engine/kataeval-mt.js": "text/javascript",
+                  "/engine/kataeval-mt.wasm": "application/wasm",
+                  "/engine/b6.bin.gz": "application/octet-stream",
+                  "/engine/b10.bin.gz": "application/octet-stream"}
+        if path in assets:
+            return self.reply((ROOT / path[1:]).read_bytes(), assets[path])
+        if path not in ("/", "/index.html"):
             return self.send_error(404)
         page = (ROOT / "index.html").read_bytes()
         flags = b" data-server" + (b" data-local" if self.server.engine else b"")
