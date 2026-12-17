@@ -1,5 +1,11 @@
 # Go Review guide
 
+## OGS
+
+Choose **OGS game** for a sample, or **Import OGS** to open a public game
+by ID or link, such as `https://online-go.com/game/50000000`. The static
+viewer fetches the SGF from OGS directly. Player search uses the local server.
+
 ## Fox Go
 
 Choose **Fox Go game** for a replay from the 2019 FineArt–Golaxy final,
