@@ -9,10 +9,12 @@ def check(url="http://127.0.0.1:8765", engine="auto"):
         page = browser.new_page()
         errors = []
         page.on("pageerror", lambda error: errors.append(error))
-        page.goto(url)
-        if not page.evaluate("crossOriginIsolated"):
-            page.wait_for_load_state("networkidle")
-            assert page.evaluate("crossOriginIsolated")
+        page.goto(url, wait_until="networkidle")
+        assert page.evaluate("crossOriginIsolated")
+        assert page.is_visible("#picker") and page.is_hidden("#sgf-view")
+        page.click("#sample-pro")
+        assert page.is_hidden("#picker") and page.is_visible("#sgf-view")
+        page.click("#choose")
         page.set_input_files("#sgf-file", dict(
             name="tree.sgf", mimeType="text/plain",
             buffer=b"(;SZ[9];B[cc](;W[dd])(;W[ff]))"))
@@ -24,6 +26,9 @@ def check(url="http://127.0.0.1:8765", engine="auto"):
         page.click("#sgf-next")
         page.click("#sgf-board")  # Center, a third variation
         assert nodes.count() == 5
+        page.click("#choose")
+        page.click("#resume")
+        assert nodes.count() == 5 and page.input_value("#sgf-slider") == "2"
         page.select_option("#opponent", "B")
         page.wait_for_selector("#analyze:enabled", timeout=200000)
         assert "Move 3" in page.inner_text("#sgf-count"), page.inner_text("#source")
