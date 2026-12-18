@@ -212,19 +212,7 @@ header div{min-width:min(160px,100%)}
  .portrait{grid-row:1/3;width:34px;height:34px;font-size:15px}
  .rank{justify-self:start}
 }
-</style><script>
-if (!crossOriginIsolated && "serviceWorker" in navigator &&
-    !document.documentElement.hasAttribute("data-server") && location.protocol!=="file:") {
-  // Activate isolation once, before a game is opened. Avoid a reload loop
-  // on browsers that cannot isolate this page.
-  if (!navigator.serviceWorker.controller) {
-    navigator.serviceWorker.addEventListener("controllerchange",()=>{
-      if (document.querySelector("#sgf-view")?.hidden !== false) location.reload();
-    },{once:true});
-  }
-  navigator.serviceWorker.register("./isolation.js").catch(console.warn);
-}
-</script></head>
+</style></head>
 <body><main>
 <section id="picker">
 <div class="brand"><i></i>Go Review</div>
@@ -923,7 +911,7 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
       }
       return rows;
     }
-    if (!crossOriginIsolated) throw Error("Browser threads unavailable. Reload over HTTPS or localhost with isolation enabled.");
+    if (!window.crossOriginIsolated) throw Error("Browser threads unavailable. Open the site in its own tab over HTTPS or localhost, allow service workers and reload.");
     const auto = selected()==="auto";
     let backend = auto ? (navigator.gpu && !cpuFallback ? "gpu":"cpu") : selected();
     if (backend==="gpu" && !worker) {
@@ -2180,7 +2168,40 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
       return;
     }
   }
-  restoreLink();
+  // A static host needs one controlled navigation before WebAssembly threads
+  // work. Finish that navigation before opening a link or accepting uploads.
+  async function startReview() {
+    const main = $("main");
+    const key = "go-review-isolation-retry";
+    if (window.crossOriginIsolated) {
+      try { sessionStorage.removeItem(key); } catch {}
+    }
+    if (!window.crossOriginIsolated && window.top===window &&
+        !document.documentElement.hasAttribute("data-server") &&
+        location.protocol!=="file:" && "serviceWorker" in navigator) {
+      main.inert = true;
+      const workers = navigator.serviceWorker;
+      let timeout;
+      try {
+        const ready = workers.register("./isolation.js").then(()=>workers.ready);
+        const limit = new Promise(resolve=>{ timeout = setTimeout(resolve,5000); });
+        if (await Promise.race([ready,limit])) {
+          if (!sessionStorage.getItem(key)) {
+            sessionStorage.setItem(key,"1");
+            location.reload();
+            return;
+          }
+        }
+      } catch (error) {
+        console.warn(error);
+      } finally {
+        clearTimeout(timeout);
+      }
+      main.inert = false;
+    }
+    restoreLink();
+  }
+  startReview();
 })();
 </script><!-- @sabaki/go-board license
 MIT License

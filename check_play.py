@@ -7,6 +7,12 @@ from playwright.sync_api import sync_playwright
 def check(url="http://127.0.0.1:8765", engine="auto"):
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path="/usr/bin/chromium")
+        # Exercise first-load isolation before any service worker is installed.
+        linked = browser.new_page()
+        linked.goto(url.rstrip("/") + "/?pro=KD-3.sgf", wait_until="networkidle")
+        linked.wait_for_selector("#sgf-view:visible")
+        assert linked.evaluate("crossOriginIsolated")
+        linked.close()
         page = browser.new_page()
         errors = []
         page.on("pageerror", lambda error: errors.append(error))
