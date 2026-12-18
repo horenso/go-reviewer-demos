@@ -104,6 +104,10 @@ def check(url="http://127.0.0.1:8765", engine="auto"):
         page.wait_for_selector("#analyze:enabled", timeout=200000)
         assert "3 / 3" in page.inner_text("#line-progress")
         assert "W · " in page.inner_text("#grade")
+        assert page.evaluate("""() =>
+          getComputedStyle(document.querySelector('#sgf-board .current-move')).fill ===
+          getComputedStyle(document.querySelector('.ranks .rated')).borderTopColor
+        """)
         original = page.inner_text("#stats")
         # Cancel synchronously before a fast engine can finish, then resume.
         page.select_option("#visits", "16")
@@ -116,8 +120,26 @@ def check(url="http://127.0.0.1:8765", engine="auto"):
         }""")
         assert page.is_hidden("#analysis-progress")
         assert page.inner_text("#stats") == original
-        page.click("#analyze-line")
+        # Start at the end, then browse a different branch before the first result.
+        page.evaluate("""() => {
+          window.scanMoves = [];
+          const send = Worker.prototype.postMessage;
+          Worker.prototype.postMessage = function(query, ...args) {
+            if (query.moves) scanMoves.push(query.moves.length);
+            return send.call(this, query, ...args);
+          };
+          document.querySelector('#analyze-line').click();
+          document.querySelector('#sgf-back').click();
+          document.querySelector('#sgf-next').click();
+          document.querySelector('[aria-label="2 W F4"]').dispatchEvent(
+            new MouseEvent('click', {bubbles:true}));
+          if (document.querySelector('#analyze-line').textContent !== 'Cancel')
+            throw Error('Navigation cancelled analysis');
+        }""")
         page.wait_for_selector("#analyze:enabled", timeout=200000)
+        if engine == "cpu":
+            assert page.evaluate("scanMoves") == [0, 1, 2]
+        page.click('[aria-label="2 W D6"]')
         upgraded = page.inner_text("#stats")
         # Multithreaded KataGo may exceed the requested budget slightly.
         assert int(re.search(r"(\d+) visits", upgraded)[1]) >= 16, upgraded

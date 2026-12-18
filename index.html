@@ -168,11 +168,13 @@ svg .lib-on-black{fill:#fff}svg .lib-on-white{fill:#191919}#sgf-board{max-width:
 #quality.unrated input{visibility:hidden}
 .ranks{display:grid;grid-template-columns:repeat(5,1fr);gap:3px;margin-top:-12px;text-align:center;font-size:12px;color:#516258;pointer-events:none}
 .ranks span{border-top:6px solid var(--tone);padding-top:7px}
-.ranks span:first-child{--tone:#166452;border-radius:4px 0 0}
-.ranks span:nth-child(2){--tone:#76ad78}
-.ranks span:nth-child(3){--tone:#d9b752}
-.ranks span:nth-child(4){--tone:#df843d}
-.ranks span:last-child{--tone:#b94740;border-radius:0 4px 0 0}
+#sgf-board[data-rank="0"] .current-move,.ranks span:first-child{--tone:#166452}
+.ranks span:first-child{border-radius:4px 0 0}
+#sgf-board[data-rank="1"] .current-move,.ranks span:nth-child(2){--tone:#76ad78}
+#sgf-board[data-rank="2"] .current-move,.ranks span:nth-child(3){--tone:#d9b752}
+#sgf-board[data-rank="3"] .current-move,.ranks span:nth-child(4){--tone:#df843d}
+#sgf-board[data-rank="4"] .current-move,.ranks span:last-child{--tone:#b94740}
+.ranks span:last-child{border-radius:0 4px 0 0}
 .ranks .rated{font-weight:750;color:#142f28}
 #pager{justify-content:center;margin:14px 0}
 #lookup{margin:0;display:grid;grid-template-columns:minmax(0,1fr) auto}
@@ -959,8 +961,8 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
     return {[n]:await evaluate(query)};
   }
 
-  function queryForFrame(index=position) {
-    const {w,h,frames,root} = game;
+  function queryForFrame(index,frames) {
+    const {w,h,root} = game;
     let start = index;
     while (start && !frames[start].setup) start--;
     const initialStones = [], moves = [];
@@ -1043,7 +1045,7 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
       const node = e.target.closest("g[data-index]");
       if (!node) return;
       e.preventDefault();
-      stopPlay();
+      if (!game.scanning) stopPlay();
       selectFrame(nodes[node.dataset.index].f);
     };
     pane.scrollLeft = focus.x-pane.clientWidth/2;
@@ -1091,6 +1093,7 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
       const loss = +grade.loss.toFixed(2);
       text = frame.color+" · "+labels[grade.rank].textContent+" · "+loss+" pt lost";
     }
+    $("#sgf-board").dataset.rank = grade?.rank ?? "";
     slider.setAttribute("aria-valuetext",text);
     $("#grade").textContent = text;
   }
@@ -1129,18 +1132,19 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
     $("#odds").textContent = odds || "—";
     $("#line-start").textContent = "Move 0";
     $("#line-end").textContent = frames[last].moves;
-    const done = game.scanning ? frames.filter(f=>sufficient(f,game.pending.quality)).length : count;
-    $("#line-progress").textContent = done+" / "+frames.length+" positions";
+    const line = game.scanning ? game.pending.frames : frames;
+    const done = game.scanning ? line.filter(f=>sufficient(f,game.pending.quality)).length : count;
+    $("#line-progress").textContent = done+" / "+line.length+" positions";
     $("#win-empty").textContent = count ? "" : local ? "Analyze game to fill graph" : "No analysis";
     $("#analyze-line").hidden = !local;
     const button = $("#analyze-line"), progress = $("#analysis-progress");
     button.classList.toggle("running",!!game.busy);
     button.textContent = game.busy ? "Cancel" : "Analyze game";
-    if (game.scanning) $("#analyze").textContent = done+" / "+frames.length;
+    if (game.scanning) $("#analyze").textContent = done+" / "+line.length;
     else $("#analyze").textContent = "Analyze";
     progress.hidden = !game.busy;
     if (game.scanning) {
-      progress.max = frames.length;
+      progress.max = line.length;
       if (done) progress.value = done;
       else progress.removeAttribute("value");
     } else progress.removeAttribute("value");
@@ -1158,7 +1162,7 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
   };
   cursor.onpointerleave = cursor.onblur = ()=>tip.hidden=true;
   cursor.oninput = ()=>{
-    stopPlay();
+    if (!game.scanning) stopPlay();
     position = Number(cursor.value);
     drawGame();
   };
@@ -1170,14 +1174,14 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
       (cached.blocks===quality.blocks && cached.visits>=quality.visits));
   }
   async function analyzeFrame(index,token,previous) {
-    const frame = game.frames[index], {quality} = token;
+    const {quality,frames=game.frames} = token, frame = frames[index];
     const needParent = previous && index>0 && !frame.setup && frame.parent &&
       !sufficient(frame.parent,quality);
     if (sufficient(frame,quality)) {
       if (needParent) await analyzeFrame(index-1,token,false);
       return;
     }
-    const query = queryForFrame(index), n = query.moves.length;
+    const query = queryForFrame(index,frames), n = query.moves.length;
     const pair = selected()==="server" && n>0 && !sufficient(frame.parent,quality);
     const rows = await runEngine(query,token,pair);
     if (game.pending!==token) return;
@@ -1201,6 +1205,8 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
       : Number(model.value.slice(1));
     const quality = {blocks,visits:Number(visits.value)};
     const target = game, frame = current(), token = {quality,controller:new AbortController()};
+    // Navigation can replace game.frames while a scan is running.
+    if (scan) token.frames = target.frames.slice();
     target.pending = token;
     target.busy = true;
     target.scanning = scan;
@@ -1208,17 +1214,17 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
     target.message = reply ? "KataGo is thinking…" : "";
     drawGame();
     try {
-      await analyzeFrame(position,token,true);
-      if (game!==target || target.pending!==token) return;
       if (scan) {
-        drawGame();
-        // Work backwards so a server response can fill two positions.
-        for (let i=target.frames.length-1;i>=0;i--) {
-          if (sufficient(target.frames[i],quality)) continue;
+        for (let i=0;i<token.frames.length;i++) {
+          if (sufficient(token.frames[i],quality)) continue;
           await analyzeFrame(i,token,false);
           if (game!==target || target.pending!==token) return;
-          drawReview();
+          if (current()===token.frames[i]) drawGame();
+          else drawReview();
         }
+      } else {
+        await analyzeFrame(position,token,true);
+        if (game!==target || target.pending!==token) return;
       }
       if (reply) {
         const move = frame.row?.moveInfos?.[0]?.move;
@@ -1457,7 +1463,8 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
         else if (w === h && (w === 19 && [3, 9, 15].includes(x) && [3, 9, 15].includes(y) || w === 9 && [[2, 2], [2, 6], [4, 4], [6, 2], [6, 6]].some(([a, b]) => x === a && y === b))) el("circle", { cx, cy: p, r: 2.3, fill: "#674a31" });
         if (last?.[0] === x && last?.[1] === y) {
           const numbered=active("strength") || active("liberties");
-          el("circle",{cx,cy:p-(numbered?9:0),r:numbered?2.5:4,fill:"#dc8035"});
+          el("circle",{cx,cy:p-(numbered?9:0),r:numbered?2.5:4,class:"current-move",
+            fill:"var(--tone, #dc8035)",stroke:sign===1?"white":"black","stroke-width":0.8});
         }
       }
     }
@@ -1713,17 +1720,17 @@ if (!crossOriginIsolated && "serviceWorker" in navigator &&
     }
   };
   $("#sgf-back").onclick = () => {
-    stopPlay();
+    if (!game.scanning) stopPlay();
     position--;
     drawGame();
   };
   $("#sgf-next").onclick = () => {
-    stopPlay();
+    if (!game.scanning) stopPlay();
     position++;
     drawGame();
   };
   $("#sgf-slider").oninput = (e) => {
-    stopPlay();
+    if (!game.scanning) stopPlay();
     position = Number(e.target.value);
     drawGame();
   };
