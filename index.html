@@ -53,6 +53,10 @@ header button{flex:none}
 .step button{font-size:20px;line-height:1}
 #sgf-count{font-size:13px}
 #sgf-board{display:block;width:100%}
+#board-panel{position:relative;max-width:680px;margin:auto}
+#goban{display:block;width:100%;border-radius:5px;box-shadow:0 6px 9px -5px #44290f80}
+#board-panel.solid svg{position:absolute;inset:0 0 auto;height:var(--face)}
+#board-mode[aria-pressed=true]{background:#184d40;color:white}
 svg text{font:500 13px system-ui;fill:#513622}
 #layers{margin:12px 0;border:0;padding:0;min-width:0}
 #layers legend{font-weight:700}
@@ -284,11 +288,12 @@ header div{min-width:min(160px,100%)}
 <section id="sgf-view" hidden>
 <header><button id="choose">← Games</button>
 <div><h1 id="sgf-title" tabindex="-1"></h1><small id="sgf-meta"></small></div>
+<button id="board-mode" aria-pressed="false" title="Toggle 3D board">3D board</button>
 <button id="copy-link" hidden>Copy link</button>
 <a id="save-game" hidden></a>
 <span id="sample-info" hidden><a id="sample-download" target="_blank" rel="noopener noreferrer"></a></span></header>
 <div class="workspace">
-<div class="position"><div id="board-panel"><svg id="sgf-board" role="img" aria-label="SGF Go board"></svg>
+<div class="position"><div id="board-panel"><canvas hidden id="goban" aria-hidden="true"></canvas><svg id="sgf-board" role="img" aria-label="SGF Go board"></svg>
 </div>
 <div class="step"><button id="sgf-back" aria-label="Previous move">←</button><button id="sgf-next" aria-label="Next move">→</button><input id="sgf-slider" type="range" min="0" value="0" aria-label="Go to move"><span id="sgf-count" aria-live="polite"></span></div>
 <div class="controls play"><span id="turn"></span><button id="pass">Pass</button>
@@ -1265,11 +1270,81 @@ header div{min-width:min(160px,100%)}
     }
   }
   $("#pass").onclick = ()=>humanMove(null);
-  $("#sgf-board").onclick = e=>{
-    const point = new DOMPoint(e.clientX,e.clientY).matrixTransform(e.currentTarget.getScreenCTM().inverse());
-    const vertex = [point.x,point.y].map(v=>Math.round((v-29)/31));
-    if (current().board.has(vertex)) humanMove(vertex);
+  const grid = 31, border = 29;
+  const boardView = $("#sgf-board"), canvas = $("#goban"), boardMode = $("#board-mode");
+  let renderer, solid = false;
+  boardMode.onclick = async ()=>{
+    boardMode.disabled = true;
+    try {
+      if (!renderer) {
+        const {default:create} = await import("./board3d/board.js");
+        const wasm = await create({canvas});
+        const ptr = wasm._initialize();
+        if (!ptr) throw Error("WebGL 2 unavailable");
+        renderer = {wasm,ptr};
+      }
+      solid = !solid;
+      boardMode.setAttribute("aria-pressed",solid);
+      drawGame();
+    } catch (error) {
+      console.error(error);
+      solid = false;
+      boardMode.setAttribute("aria-pressed","false");
+      drawGame();
+      $("#play-status").textContent = "3D unavailable. Check WebGL 2 support.";
+    } finally {
+      boardMode.disabled = false;
+    }
   };
+  canvas.onwebglcontextlost = ()=>{
+    renderer = null;
+    solid = false;
+    boardMode.setAttribute("aria-pressed","false");
+    drawGame();
+  };
+
+  function vertexAt(event) {
+    const point = new DOMPoint(event.clientX,event.clientY).matrixTransform(boardView.getScreenCTM().inverse());
+    const vertex = [point.x,point.y].map(v=>Math.round((v-border)/grid));
+    return current().board.has(vertex) ? vertex : null;
+  }
+  boardView.onclick = event=>{
+    const vertex = vertexAt(event);
+    if (vertex) humanMove(vertex);
+  };
+  const ghost = document.createElementNS(svgNS,"circle");
+  ghost.setAttribute("r",14);
+  ghost.setAttribute("opacity",.58);
+  ghost.setAttribute("stroke","#49361e");
+  ghost.setAttribute("pointer-events","none");
+  boardView.onpointerleave = ()=>ghost.remove();
+  boardView.onpointermove = event=>{
+    const v = vertexAt(event), {board,turn} = current();
+    if (!v || board.get(v) || game.busy || opponent.value===turn || event.pointerType==="touch")
+      return ghost.remove();
+    ghost.setAttribute("cx",border+v[0]*grid);
+    ghost.setAttribute("cy",border+v[1]*grid);
+    ghost.setAttribute("fill",turn==="B"?"#121314":"#fffdf4");
+    if (!ghost.isConnected) boardView.append(ghost);
+  };
+
+  // Match the SVG hit surface and review layers to the orthographic top face.
+  function drawSolid(board,w,h,width,height) {
+    // Frames keep immutable positions. Analysis updates only change the SVG.
+    if (renderer.position===board) return;
+    const {wasm,ptr} = renderer, tilt = .46;
+    const face = height*Math.cos(tilt), total = face+width*.115*Math.sin(tilt);
+    const scale = 1440/Math.max(width,total);
+    const px = Math.round(width*scale), py = Math.round(total*scale);
+    if (canvas.width!==px || canvas.height!==py) {
+      canvas.width = px;
+      canvas.height = py;
+    }
+    $("#board-panel").style.setProperty("--face",100*face/total+"%");
+    for (let y=0;y<h;y++) for (let x=0;x<w;x++) wasm.HEAP8[ptr+y*w+x]=board.get([x,y]);
+    wasm._render(w,h,px,py,border/grid,tilt);
+    renderer.position = board;
+  }
 
   function drawLayers(el,g,margin,plans) {
     const {w,h,frames,results,sample,root} = game;
@@ -1412,6 +1487,55 @@ header div{min-width:min(160px,100%)}
       }
     });
   }
+  function drawFlat(el,board,w,h,width,height) {
+    const g = grid, margin = border;
+    for (let x = 0; x < w; x++) {
+      const p = margin + x * g;
+      el("line", { x1: p, x2: p, y1: margin, y2: height - margin, stroke: "#674a31" });
+    }
+    for (let y = 0; y < h; y++) {
+      const p = margin + y * g;
+      el("line", { x1: margin, x2: width - margin, y1: p, y2: p, stroke: "#674a31" });
+      for (let x = 0; x < w; x++) {
+        const sign = board.get([x, y]);
+        const cx = margin + x * g;
+        if (sign) el("circle", { cx, cy: p, r: 13.8, fill: sign === 1 ? "#262626" : "#fff9ef", stroke: "#674a31" });
+        else if (w === h && (w === 19 && [3, 9, 15].includes(x) && [3, 9, 15].includes(y) || w === 9 && [[2, 2], [2, 6], [4, 4], [6, 2], [6, 6]].some(([a, b]) => x === a && y === b))) el("circle", { cx, cy: p, r: 2.3, fill: "#674a31" });
+      }
+    }
+  }
+
+  function drawBoard({board,w,h,last}) {
+    const svg = $("#sgf-board");
+    const g = grid, margin = border, width = (w - 1) * g + margin * 2, height = (h - 1) * g + margin * 2;
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    const el = (name, attrs, content) => {
+      const n = document.createElementNS(svgNS, name);
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+      if (content) n.textContent = content;
+      svg.append(n);
+    };
+    svg.replaceChildren();
+    canvas.hidden = !solid;
+    $("#board-panel").classList.toggle("solid",solid);
+    svg.setAttribute("preserveAspectRatio",solid?"none":"xMidYMid meet");
+    if (solid) drawSolid(board,w,h,width,height);
+    else el("rect", { width, height, rx: 14, fill: "#edc58b" });
+    const plans=direction(el,g,margin);
+    if (!solid) drawFlat(el,board,w,h,width,height);
+    for (let x=0;x<w;x++)
+      el("text",{x:margin+x*g,y:17,"text-anchor":"middle"},"ABCDEFGHJKLMNOPQRST"[x]);
+    for (let y=0;y<h;y++)
+      el("text",{x:17,y:margin+y*g+4,"text-anchor":"middle"},String(h-y));
+    if (last) {
+      const numbered=active("strength") || active("liberties");
+      el("circle",{cx:margin+last[0]*g,cy:margin+last[1]*g-(numbered?9:0),
+        r:numbered?2.5:4,class:"current-move",fill:"var(--tone, #dc8035)",
+        stroke:board.get(last)===1?"white":"black","stroke-width":0.8});
+    }
+    drawLayers(el,g,margin,plans);
+  }
+
   function drawGame() {
 
     game.results = game.frames.map(f=>f.row);
@@ -1423,40 +1547,7 @@ header div{min-width:min(160px,100%)}
     $("#play-status").textContent = game.message || "";
     const { w, h, title, frames, date, event } = game;
     const { board, moves, last, pass, color } = frames[position];
-    const svg = $("#sgf-board");
-    const g = 31, margin = 29, width = (w - 1) * g + margin * 2, height = (h - 1) * g + margin * 2;
-    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-    const el = (name, attrs, content) => {
-      const n = document.createElementNS(svgNS, name);
-      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
-      if (content) n.textContent = content;
-      svg.append(n);
-    };
-    svg.replaceChildren();
-    el("rect", { width, height, rx: 14, fill: "#edc58b" });
-    const plans=direction(el,g,margin);
-    for (let x = 0; x < w; x++) {
-      const p = margin + x * g;
-      el("line", { x1: p, x2: p, y1: margin, y2: height - margin, stroke: "#674a31" });
-      el("text", { x: p, y: 17, "text-anchor": "middle" }, "ABCDEFGHJKLMNOPQRST"[x]);
-    }
-    for (let y = 0; y < h; y++) {
-      const p = margin + y * g;
-      el("line", { x1: margin, x2: width - margin, y1: p, y2: p, stroke: "#674a31" });
-      el("text", { x: 17, y: p + 4, "text-anchor": "middle" }, String(h - y));
-      for (let x = 0; x < w; x++) {
-        const sign = board.get([x, y]);
-        const cx = margin + x * g;
-        if (sign) el("circle", { cx, cy: p, r: 13.8, fill: sign === 1 ? "#262626" : "#fff9ef", stroke: "#674a31" });
-        else if (w === h && (w === 19 && [3, 9, 15].includes(x) && [3, 9, 15].includes(y) || w === 9 && [[2, 2], [2, 6], [4, 4], [6, 2], [6, 6]].some(([a, b]) => x === a && y === b))) el("circle", { cx, cy: p, r: 2.3, fill: "#674a31" });
-        if (last?.[0] === x && last?.[1] === y) {
-          const numbered=active("strength") || active("liberties");
-          el("circle",{cx,cy:p-(numbered?9:0),r:numbered?2.5:4,class:"current-move",
-            fill:"var(--tone, #dc8035)",stroke:sign===1?"white":"black","stroke-width":0.8});
-        }
-      }
-    }
-    drawLayers(el,g,margin,plans);
+    drawBoard({board,w,h,last});
 
     $("#sgf-meta").textContent = [date, game.sample==null && event, game.sample==null && w+"×"+h, game.root.RU?.[0], "Komi "+(game.root.KM?.[0]??7.5)].filter(Boolean).join(" \xB7 ");
     $("#sgf-count").textContent = `Move ${moves} / ${frames.at(-1).moves}` + (pass ? ` \xB7 ${color === "B" ? "Black" : "White"} passes` : "");

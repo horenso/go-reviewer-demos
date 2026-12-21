@@ -86,6 +86,8 @@ class Viewer(BaseHTTPRequestHandler):
         if not self.local_host():
             return self.send_error(404)
         assets = {"/engine/worker.js": "text/javascript",
+                  "/board3d/board.js": "text/javascript",
+                  "/board3d/board.wasm": "application/wasm",
                   "/engine/kataeval-mt.js": "text/javascript",
                   "/engine/kataeval-mt.wasm": "application/wasm",
                   "/engine/b6.bin.gz": "application/octet-stream",

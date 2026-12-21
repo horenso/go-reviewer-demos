@@ -47,3 +47,25 @@ SGF setup or player reset.
 
 For a live smoke test, run `python check_play.py` with the server running,
 Python Playwright installed and Chromium at `/usr/bin/chromium`.
+
+## Experimental 3D board
+
+Open a game and select **3D board**. Hover to preview the next stone and
+click to play. Select the button again for the flat view. The renderer loads
+on demand and needs WebGL 2. The checked-in JS and Wasm work on static
+hosting and with the native server.
+
+The viewer owns the position, rules, move tree and input. Both views use
+the same SVG coordinates for hit testing, labels and analysis. The 3D view
+fits that SVG to the projected top face of a fixed orthographic camera.
+`board3d/board.c` uses Raylib meshes and rlgl with an Emscripten WebGL
+context. It reads a row-major signed byte per intersection (1 black,
+−1 white, 0 empty) and redraws when the position changes.
+
+To rebuild, activate Emscripten 3.1.74 and run `./board3d/build.sh` on
+Linux. The script downloads and verifies Raylib 5.5 or accepts a prepared
+Raylib source directory via `RAYLIB_SRC`. Commit both generated files
+with renderer changes.
+
+For the browser test, run `python3 -m http.server 8792 --bind 127.0.0.1`
+and then `python3 check_board3d.py` with Playwright and Chromium installed.
