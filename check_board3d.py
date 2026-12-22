@@ -74,6 +74,18 @@ def check(url):
             page.keyboard.up("Alt")  # Releasing Alt first must not play a move.
             page.mouse.up()
 
+        # The ring is part of the WebGL stone. Its center stays unpainted,
+        # and a pass removes only the ring, without removing the stone.
+        page.click("#view-top")
+        play(4, 4)
+        assert not board.locator(".current-move").count()
+        assert red(4, 4) < 100 and red(4.19, 4) > 180
+        page.click("#pass")
+        assert red(4.19, 4) < 100
+        page.click("#sgf-back")
+        page.click("#sgf-back")
+        page.click("#view-tilted")
+
         # At a low angle, White on E9 should cover the ink of the E on
         # the far edge. Sample the same projected patch before and after.
         assert board.locator("text").count() == 0
@@ -96,7 +108,13 @@ def check(url):
         assert sum(v < 120 for v in ink) > len(ink)*.1
         page.click("#pass")
         play(4, 0)
+        page.click("#view-top")
+        assert red(4, 0) > 180 and red(4.19, -.09) < 100
+        page.click("#view-tilted")
+        alt_drag(0, -88)
+        page.click("#pass")  # Check occlusion without the dark ring on White.
         covered, blue = letter_patch()
+        page.click("#sgf-back")
         assert min(covered) > 160 and min(blue) > 160  # White stone, no ink or wood.
         page.click("#sgf-back")
         page.click("#sgf-back")
@@ -141,7 +159,10 @@ def check(url):
         assert red(0, 0) < 140 and red(0, 1) < 100
         alt_drag(-95, 15)
         play(8, 8)
+        assert page.input_value("#sgf-slider") == "2"
+        page.click("#pass")  # The ring can cross the grid point in perspective.
         assert red(8, 8) > 180
+        page.click("#sgf-back")
         page.click("#sgf-back")
         assert red(8, 8) < 140
         page.click("#board-mode")

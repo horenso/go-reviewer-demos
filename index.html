@@ -1417,8 +1417,9 @@ header div{min-width:min(160px,100%)}
 
   // Distances here are in SVG units. Share one off-center perspective
   // frustum with the C renderer, CSS overlay and pointer projection.
-  function drawSolid(board,w,h,width,length) {
-    if (renderer.position===board) return;
+  function drawSolid(board,w,h,width,length,vertex=current().last,tone=renderer.tone) {
+    const last=vertex ? vertex[1]*w+vertex[0] : -1;
+    if (renderer.position===board && renderer.last===last && renderer.tone===tone) return;
     const {wasm,ptr}=renderer;
     // Fit all eight projected corners without resizing the viewport mid-drag.
     const distance=Math.max(width,length)*1.78, depth=Math.min(width,length)*.067;
@@ -1451,7 +1452,9 @@ header div{min-width:min(160px,100%)}
     }
     for (let y=0;y<h;y++) for (let x=0;x<w;x++) wasm.HEAP8[ptr+y*w+x]=board.get([x,y]);
     wasm._render(w,h,px,py,border/grid,tilt,angle,distance/grid,depth/grid,
-                 span/grid,height/grid,origin/grid);
+                 span/grid,height/grid,origin/grid,last,tone);
+    renderer.last=last;
+    renderer.tone=tone;
     renderer.position=board;
   }
 
@@ -1630,7 +1633,14 @@ header div{min-width:min(160px,100%)}
     canvas.hidden = !solid;
     $("#board-panel").classList.toggle("solid",solid);
     svg.setAttribute("preserveAspectRatio",solid?"none":"xMidYMid meet");
-    if (solid) drawSolid(board,w,h,width,height);
+    if (solid) {
+      // Share the analysis palette with the 2D marker. Unrated stones use
+      // contrasting light or dark ink chosen by the stone shader.
+      const rated=$(".ranks .rated");
+      const hex=rated && getComputedStyle(rated).getPropertyValue("--tone").trim();
+      const tone=hex ? parseInt(hex.slice(1),16) : -1;
+      drawSolid(board,w,h,width,height,last,tone);
+    }
     else el("rect", { width, height, rx: 14, fill: "#edc58b" });
     const plans=direction(el,g,margin);
     if (!solid) {
@@ -1640,7 +1650,7 @@ header div{min-width:min(160px,100%)}
       for (let y=0;y<h;y++)
         el("text",{x:17,y:margin+y*g+4,"text-anchor":"middle"},String(h-y));
     }
-    if (last) {
+    if (!solid && last) {
       const numbered=active("strength") || active("liberties");
       el("circle",{cx:margin+last[0]*g,cy:margin+last[1]*g-(numbered?9:0),
         r:numbered?2.5:4,class:"current-move",fill:"var(--tone, #dc8035)",

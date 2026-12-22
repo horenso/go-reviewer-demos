@@ -8,7 +8,7 @@
 static signed char cells[19*19];
 static Model body, stone, shadow;
 static Shader surface;
-static int kindLoc, sizeLoc, lightLoc;
+static int kindLoc, sizeLoc, lightLoc, markerLoc;
 
 // Rasterize the two rows of labels once. Sampling them on the wood lets the
 // depth buffer hide the ink wherever a stone is closer to the camera.
@@ -51,6 +51,7 @@ static const char *fragment =
     "#version 300 es\n"
     "precision highp float; in vec2 uv; in vec3 p,n; out vec4 color;"
     "uniform sampler2D texture0;"
+    "uniform vec3 marker;"
     "uniform vec2 size; uniform vec2 turn; uniform int kind;"
     "float hash(float t){return fract(sin(mod(t,4096.)*73.31)*4312.21);}"
     "float noise(float t){return mix(hash(floor(t)),hash(floor(t)+1.),smoothstep(0.,1.,fract(t)));}"
@@ -106,7 +107,24 @@ static const char *fragment =
     "   vec3 black=vec3(.022,.026,.032)+vec3(.065,.092,.121)*diffuse+.024*rim;"
     "   vec3 white=vec3(.63,.62,.58)+vec3(.18,.22,.26)*rim+.16*diffuse;"
     "   vec3 spec=vec3(.76,.89,1.)*(.105*pow(highlight,12.)+.07*pow(highlight,44.));"
-    "   color=vec4((kind>0?black:white)+spec,1.);"
+    "   vec3 base=kind>0?black:white;"
+    // Inlay on the upper hemisphere. Use model coordinates so the ring
+    // follows the curved mesh and participates in normal depth testing.
+    "   if(abs(kind)==3 && p.y>0.){"
+    "     float radius=length(p.xz);"
+    "     float aa=max(.008,.65*fwidth(radius));"
+    "     float edge=abs(radius-.39);"
+    "     vec3 contrast=kind>0?vec3(.98,.95,.86):vec3(.055,.078,.09);"
+    "     float band=1.-smoothstep(.082-aa,.082+aa,edge);"
+    "     vec3 ink=contrast;"
+    "     if(marker.r>=0.){"
+    "       ink=mix(contrast,marker,1.-smoothstep(.075-aa,.075+aa,edge));"
+    "       band=1.-smoothstep(.115-aa,.115+aa,edge);"
+    "     }"
+    "     base=mix(base,ink*(.9+.12*diffuse),band);"
+    "     spec*=1.-.75*band;"
+    "   }"
+    "   color=vec4(base+spec,1.);"
     " }"
     "}";
 
@@ -131,6 +149,7 @@ EMSCRIPTEN_KEEPALIVE signed char *initialize(void) {
     rlEnableDepthTest();
     surface = LoadShaderFromMemory(vertex,fragment);
     if (!surface.id || surface.id == rlGetShaderIdDefault()) return NULL;
+    markerLoc = GetShaderLocation(surface,"marker");
     kindLoc = GetShaderLocation(surface,"kind");
     lightLoc = GetShaderLocation(surface,"turn");
     sizeLoc = GetShaderLocation(surface,"size");
@@ -148,7 +167,7 @@ static void draw(Model m, Vector3 pos, Vector3 scale, int kind) {
 
 EMSCRIPTEN_KEEPALIVE void render(int w, int h, int pixelsX, int pixelsY, float margin, float tilt,
                                 float angle, float distance, float depth, float span,
-                                float height, float origin) {
+                                float height, float origin, int last, int tone) {
     if (w<2 || h<2 || w>19 || h>19) return;
     float width=w-1+2*margin, length=h-1+2*margin;
     Vector3 eye={0,distance*cosf(tilt),distance*sinf(tilt)};
@@ -160,6 +179,8 @@ EMSCRIPTEN_KEEPALIVE void render(int w, int h, int pixelsX, int pixelsY, float m
     rlClearColor(0,0,0,0);
     rlClearScreenBuffers();
     SetShaderValue(surface,sizeLoc,(float[]){width,length},SHADER_UNIFORM_VEC2);
+    float marker[]={tone<0 ? -1.f : ((tone>>16)&255)/255.f, ((tone>>8)&255)/255.f, (tone&255)/255.f};
+    SetShaderValue(surface,markerLoc,marker,SHADER_UNIFORM_VEC3);
     float c=cosf(angle), s=sinf(angle);
     SetShaderValue(surface,lightLoc,(float[]){c,s},SHADER_UNIFORM_VEC2);
     draw(body,(Vector3){0,-depth/2,0},(Vector3){width,depth,length},0);
@@ -167,6 +188,6 @@ EMSCRIPTEN_KEEPALIVE void render(int w, int h, int pixelsX, int pixelsY, float m
         if (!cells[i]) continue;
         float x=i%w-(w-1)*.5f, z=i/w-(h-1)*.5f;
         draw(shadow,(Vector3){x+.14f*c+.055f*s,.005f,z+.055f*c-.14f*s},(Vector3){1.56f,1,1.56f},2);
-        draw(stone,(Vector3){x,.185f,z},(Vector3){.485f,.212f,.485f},cells[i]);
+        draw(stone,(Vector3){x,.185f,z},(Vector3){.485f,.212f,.485f},cells[i]*(i==last ? 3 : 1));
     }
 }
