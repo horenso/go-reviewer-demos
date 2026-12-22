@@ -77,7 +77,7 @@ def check(url="http://127.0.0.1:8765", engine="auto"):
         assert "numeric" in page.inner_text("#sgf-status")
         page.set_input_files("#sgf-file", dict(
             name="tree.sgf", mimeType="text/plain",
-            buffer=b"(;SZ[9];B[cc](;W[dd])(;W[ff]))"))
+            buffer=b"(;SZ[9]RE[B+R];B[cc](;W[dd])(;W[ff]))"))
         page.wait_for_selector("#branches g")
         assert page.is_hidden("#copy-link") and "?" not in page.url
         page.select_option("#engine", engine)
@@ -85,6 +85,10 @@ def check(url="http://127.0.0.1:8765", engine="auto"):
         nodes = page.locator("#branches g")
         assert nodes.count() == 4
         page.click("#sgf-next")
+        page.click("#sgf-next")
+        assert page.is_visible("#sensei")
+        page.click("#sgf-back")
+        assert page.is_hidden("#sensei")
         page.click("#sgf-board")  # Center, a third variation
         assert nodes.count() == 5
         page.click("#choose")
@@ -166,7 +170,13 @@ def check(url="http://127.0.0.1:8765", engine="auto"):
             assert "b10" in page.inner_text("#stats")
             assert "3 / 3" in page.inner_text("#line-progress")
         page.click("#pass")
+        assert page.is_hidden("#sensei")
         page.click("#pass")
+        page.context.route("https://ai-sensei.com/upload", lambda route: route.fulfill(body="Upload"))
+        with page.expect_download() as download, page.context.expect_page() as popup:
+            page.click("#sensei")
+        assert popup.value.url == "https://ai-sensei.com/upload"
+        assert download.value.path().read_text().endswith((";B[];W[])", ";W[];B[])"))
         assert "Both players passed" in page.inner_text("#play-status")
         assert not errors, errors
         browser.close()

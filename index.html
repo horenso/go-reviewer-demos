@@ -114,8 +114,9 @@ svg .lib-on-black{fill:#fff}svg .lib-on-white{fill:#191919}#sgf-board{max-width:
 .tuning select{color:#193e35}
 #analysis-progress{width:100%;accent-color:#195844}
 #analyze-line.running{color:#932e20;border-color:#bd786b}
-#analyze{width:100%;background:#195844;color:white;border:none}
-#analyze:hover{background:#103d30}
+#sensei-review small{display:block;margin:6px 0 16px}
+#sensei,#analyze{width:100%;background:#195844;color:white;border:none}
+#sensei:hover,#analyze:hover{background:#103d30}
 #stats:empty,#source:empty,#engine-note:empty,#play-status:empty{display:none}
 #stats{margin-top:10px;font-size:14px}
 #source,#engine-note{display:block;font-size:13px;margin-top:9px;overflow-wrap:anywhere}
@@ -342,6 +343,10 @@ header div{min-width:min(160px,100%)}
 <div id="source" role="status"></div>
 </section>
 <section id="review" class="panel">
+<div id="sensei-review" hidden>
+<button id="sensei">Review with AI Sensei</button>
+<small>Upload the downloaded SGF in the new tab.</small>
+</div>
 <div class="review-heading"><strong>Black win rate</strong><span id="odds"></span></div>
 <div class="plot">
 <svg id="wins" viewBox="0 0 320 100" preserveAspectRatio="none" aria-hidden="true"></svg>
@@ -1676,6 +1681,40 @@ header div{min-width:min(160px,100%)}
     drawLayers(el,g,margin,plans);
   }
 
+  function reviewSgf() {
+    const {w,h,root,frames} = game;
+    const point = ([x,y])=>axis[x]+axis[y];
+    let sgf = "(;GM[1]FF[4]SZ["+(w===h?w:w+":"+h)+"]";
+    for (const key of ["KM","RU","HA","PB","PW"]) {
+      const value = root[key]?.[0] ?? ({KM:"7.5",RU:"Chinese"})[key];
+      if (value != null) sgf += key+"["+value.replace(/[\\\]]/g,"\\$&")+"]";
+    }
+    for (const [i,f] of frames.slice(0,position+1).entries()) {
+      if (i) sgf += ";";
+      if (f.color) {
+        sgf += f.color+"["+(f.pass?"":point(f.last))+"]";
+        continue;
+      }
+      sgf += "PL["+f.turn+"]";
+      const changes = {AB:"",AW:"",AE:""};
+      for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
+        const v = [x,y], stone = f.board.get(v);
+        if (stone !== (i?frames[i-1].board.get(v):0))
+          changes[stone===1?"AB":stone===-1?"AW":"AE"] += "["+point(v)+"]";
+      }
+      for (const [key,values] of Object.entries(changes)) if (values) sgf += key+values;
+    }
+    return sgf+")";
+  }
+  $("#sensei").onclick = ()=>{
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([reviewSgf()],{type:"application/x-go-sgf"}));
+    link.download = "game.sgf";
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+    window.open("https://ai-sensei.com/upload","_blank","noopener,noreferrer");
+  };
+
   function drawGame() {
 
     game.results = game.frames.map(f=>f.row);
@@ -1687,6 +1726,8 @@ header div{min-width:min(160px,100%)}
     $("#play-status").textContent = game.message || "";
     const { w, h, title, frames, date, event } = game;
     const { board, moves, last, pass, color } = frames[position];
+    $("#sensei-review").hidden = !((pass && frames[position-1]?.pass) ||
+      (position > 0 && frames[position] === game.recordedEnd));
     drawBoard({board,w,h,last});
 
     $("#sgf-meta").textContent = [date, game.sample==null && event, game.sample==null && w+"×"+h, game.root.RU?.[0], "Komi "+(game.root.KM?.[0]??7.5)].filter(Boolean).join(" \xB7 ");
@@ -1833,6 +1874,7 @@ header div{min-width:min(160px,100%)}
   };
   var loadGame = (text,sample,ref,profiles) => {
     game = readSgf(text);
+    if (game.root.RE?.[0]) game.recordedEnd = game.frames.at(-1);
     game.ref = ref;
     clearOnlineGame();
     searchStatus.textContent = "";
