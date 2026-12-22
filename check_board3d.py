@@ -20,8 +20,29 @@ def check(url):
         board = page.locator("#sgf-board")
 
         def point(x, y):
-            rect = board.bounding_box()
-            return dict(x=(29+31*x)*rect["width"]/306, y=(29+31*y)*rect["height"]/306)
+            # Measure the browser's actual CSS projection, independently of
+            # the inverse projection used by the click handler.
+            return board.evaluate("""(svg, [x,y])=>{
+                const dot=document.createElementNS(svg.namespaceURI,'circle');
+                dot.setAttribute('cx',29+31*x);
+                dot.setAttribute('cy',29+31*y);
+                dot.setAttribute('r',.1);
+                svg.append(dot);
+                const r=dot.getBoundingClientRect();
+                const c=document.querySelector('#goban').getBoundingClientRect();
+                dot.remove();
+                return {x:r.x+r.width/2-c.x,y:r.y+r.height/2-c.y};
+            }""", [x,y])
+
+        def aim(x, y):
+            rect = page.locator("#goban").bounding_box()
+            pos = point(x, y)
+            page.mouse.move(rect["x"]+pos["x"], rect["y"]+pos["y"])
+
+        def play(x, y):
+            aim(x, y)
+            page.mouse.down()
+            page.mouse.up()
 
         def red(x, y):
             # Sample the WebGL color buffer under the corresponding SVG point.
@@ -37,11 +58,20 @@ def check(url):
 
         assert red(4, 4) < 100 and red(4.5, 4.5) > 180
         assert red(0, 0) > 180 and red(1, 0) < 100
-        board.hover(position=point(0, 1))
+        for view in ["top", "tilted"]:
+            page.click("#view-"+view)
+            for _ in range(4):
+                page.click("#rotate-board")
+                assert red(0, 0) > 180 and red(1, 0) < 100
+                assert red(8, 8) < 145 and red(7.5, 7.5) > 160
+                aim(7, 2)
+                assert board.locator('circle[opacity][cx="246"][cy="91"]').count() == 1
+        aim(0, 1)
         assert board.locator("circle[opacity]").count() == 1
-        board.click(position=point(0, 1))  # Capture White in the upper left.
+        play(0, 1)  # Capture White in the upper left.
         assert red(0, 0) < 140 and red(0, 1) < 100
-        board.click(position=point(8, 8))
+        page.click("#rotate-board")
+        play(8, 8)
         assert red(8, 8) > 180
         page.click("#sgf-back")
         assert red(8, 8) < 140

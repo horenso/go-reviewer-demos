@@ -54,8 +54,13 @@ header button{flex:none}
 #sgf-count{font-size:13px}
 #sgf-board{display:block;width:100%}
 #board-panel{position:relative;max-width:680px;margin:auto}
-#goban{display:block;width:100%;border-radius:5px;box-shadow:0 6px 9px -5px #44290f80}
-#board-panel.solid svg{position:absolute;inset:0 0 auto;height:var(--face)}
+#goban{display:block;width:100%;border-radius:10px}
+#board-panel.solid{container-type:inline-size;overflow:hidden;border-radius:10px}
+#board-panel.solid svg{position:absolute;left:50%;top:var(--origin);width:var(--width);max-width:none;
+ transform-origin:0 0;transform:perspective(var(--distance)) rotateX(var(--tilt)) rotate(var(--angle)) translate(-50%,-50%)}
+#camera{display:flex;justify-content:center;gap:6px;margin-bottom:9px}
+#camera button{padding:6px 12px;font-size:14px}
+#camera button[aria-pressed=true]{background:#184d40;color:white}
 #board-mode[aria-pressed=true]{background:#184d40;color:white}
 svg text{font:500 13px system-ui;fill:#513622}
 #layers{margin:12px 0;border:0;padding:0;min-width:0}
@@ -293,7 +298,13 @@ header div{min-width:min(160px,100%)}
 <a id="save-game" hidden></a>
 <span id="sample-info" hidden><a id="sample-download" target="_blank" rel="noopener noreferrer"></a></span></header>
 <div class="workspace">
-<div class="position"><div id="board-panel"><canvas hidden id="goban" aria-hidden="true"></canvas><svg id="sgf-board" role="img" aria-label="SGF Go board"></svg>
+<div class="position">
+<div id="camera" role="group" aria-label="3D camera" hidden>
+<button id="rotate-board" title="Rotate clockwise by 90 degrees">↻ Rotate</button>
+<button id="view-top" aria-pressed="false">Top</button>
+<button id="view-tilted" aria-pressed="true">Tilted</button>
+</div>
+<div id="board-panel"><canvas hidden id="goban" aria-hidden="true"></canvas><svg id="sgf-board" role="img" aria-label="SGF Go board"></svg>
 </div>
 <div class="step"><button id="sgf-back" aria-label="Previous move">←</button><button id="sgf-next" aria-label="Next move">→</button><input id="sgf-slider" type="range" min="0" value="0" aria-label="Go to move"><span id="sgf-count" aria-live="polite"></span></div>
 <div class="controls play"><span id="turn"></span><button id="pass">Pass</button>
@@ -1303,8 +1314,32 @@ header div{min-width:min(160px,100%)}
     drawGame();
   };
 
+  let rotation = 0, tilted = true, camera;
+  function changeView(nextRotation,nextTilt) {
+    rotation = nextRotation;
+    tilted = nextTilt;
+    $("#view-top").setAttribute("aria-pressed",!tilted);
+    $("#view-tilted").setAttribute("aria-pressed",tilted);
+    renderer.position = null;
+    drawGame();
+  }
+  $("#rotate-board").onclick = ()=>changeView((rotation+1)%4,tilted);
+  $("#view-top").onclick = ()=>changeView(rotation,false);
+  $("#view-tilted").onclick = ()=>changeView(rotation,true);
+
+  // Invert the perspective divide on the wooden face before undoing rotation.
+  function unproject(event) {
+    const rect=canvas.getBoundingClientRect();
+    const {span,height,origin,distance,tilt,angle,width,length}=camera;
+    const x=((event.clientX-rect.left)/rect.width-.5)*span;
+    const y=(event.clientY-rect.top)/rect.height*height-origin;
+    const z=y/(Math.cos(tilt)+y*Math.sin(tilt)/distance);
+    const u=x*(1-z*Math.sin(tilt)/distance);
+    return new DOMPoint(width/2+u*Math.cos(angle)+z*Math.sin(angle),
+                        length/2+z*Math.cos(angle)-u*Math.sin(angle));
+  }
   function vertexAt(event) {
-    const point = new DOMPoint(event.clientX,event.clientY).matrixTransform(boardView.getScreenCTM().inverse());
+    const point = solid ? unproject(event) : new DOMPoint(event.clientX,event.clientY).matrixTransform(boardView.getScreenCTM().inverse());
     const vertex = [point.x,point.y].map(v=>Math.round((v-border)/grid));
     return current().board.has(vertex) ? vertex : null;
   }
@@ -1328,22 +1363,37 @@ header div{min-width:min(160px,100%)}
     if (!ghost.isConnected) boardView.append(ghost);
   };
 
-  // Match the SVG hit surface and review layers to the orthographic top face.
-  function drawSolid(board,w,h,width,height) {
-    // Frames keep immutable positions. Analysis updates only change the SVG.
+  // Distances here are in SVG units. Share one off-center perspective
+  // frustum with the C renderer, CSS overlay and pointer projection.
+  function drawSolid(board,w,h,width,length) {
     if (renderer.position===board) return;
-    const {wasm,ptr} = renderer, tilt = .46;
-    const face = height*Math.cos(tilt), total = face+width*.115*Math.sin(tilt);
-    const scale = 1440/Math.max(width,total);
-    const px = Math.round(width*scale), py = Math.round(total*scale);
+    const {wasm,ptr}=renderer;
+    const angle=rotation*Math.PI/2, tilt=tilted ? .715 : 0;
+    const [across,along]=rotation%2 ? [length,width] : [width,length];
+    const distance=Math.max(across,along)*1.78, depth=Math.min(across,along)*.067;
+    const near=distance-along/2*Math.sin(tilt), far=2*distance-near;
+    const padding=across*.023;
+    const span=across*distance/near+2*padding;
+    const origin=padding+along/2*Math.cos(tilt)*distance/far;
+    const height=origin+padding+(along/2*Math.cos(tilt)+depth*Math.sin(tilt))*
+      distance/(near+depth*Math.cos(tilt));
+    camera={span,height,origin,distance,tilt,angle,width,length};
+    const style=boardView.style;
+    style.setProperty("--origin",100*origin/height+"%");
+    style.setProperty("--width",100*width/span+"%");
+    style.setProperty("--distance",100*distance/span+"cqw");
+    style.setProperty("--tilt",tilt+"rad");
+    style.setProperty("--angle",angle+"rad");
+    const scale=1440/Math.max(span,height);
+    const px=Math.round(span*scale), py=Math.round(height*scale);
     if (canvas.width!==px || canvas.height!==py) {
-      canvas.width = px;
-      canvas.height = py;
+      canvas.width=px;
+      canvas.height=py;
     }
-    $("#board-panel").style.setProperty("--face",100*face/total+"%");
     for (let y=0;y<h;y++) for (let x=0;x<w;x++) wasm.HEAP8[ptr+y*w+x]=board.get([x,y]);
-    wasm._render(w,h,px,py,border/grid,tilt);
-    renderer.position = board;
+    wasm._render(w,h,px,py,border/grid,tilt,angle,distance/grid,depth/grid,
+                 span/grid,height/grid,origin/grid);
+    renderer.position=board;
   }
 
   function drawLayers(el,g,margin,plans) {
@@ -1516,6 +1566,7 @@ header div{min-width:min(160px,100%)}
       svg.append(n);
     };
     svg.replaceChildren();
+    $("#camera").hidden = !solid;
     canvas.hidden = !solid;
     $("#board-panel").classList.toggle("solid",solid);
     svg.setAttribute("preserveAspectRatio",solid?"none":"xMidYMid meet");
@@ -1534,6 +1585,12 @@ header div{min-width:min(160px,100%)}
         stroke:board.get(last)===1?"white":"black","stroke-width":0.8});
     }
     drawLayers(el,g,margin,plans);
+    if (solid && rotation) {
+      for (const label of svg.querySelectorAll("text")) {
+        const {x,y,width,height}=label.getBBox();
+        label.setAttribute("transform",`rotate(${-90*rotation} ${x+width/2} ${y+height/2})`);
+      }
+    }
   }
 
   function drawGame() {

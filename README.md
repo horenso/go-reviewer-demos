@@ -57,7 +57,9 @@ hosting and with the native server.
 
 The viewer owns the position, rules, move tree and input. Both views use
 the same SVG coordinates for hit testing, labels and analysis. The 3D view
-fits that SVG to the projected top face of a fixed orthographic camera.
+fits that SVG to the projected board surface using the same perspective camera as Raylib.
+Use **Rotate** for a clockwise quarter turn and **Top** or **Tilted** to
+change the viewing angle. The controls preserve the game position.
 `board3d/board.c` uses Raylib meshes and rlgl with an Emscripten WebGL
 context. It reads a row-major signed byte per intersection (1 black,
 −1 white, 0 empty) and redraws when the position changes.
