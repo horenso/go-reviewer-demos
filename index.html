@@ -54,12 +54,16 @@ header button{flex:none}
 #sgf-count{font-size:13px}
 #sgf-board{display:block;width:100%;-webkit-tap-highlight-color:transparent}
 #board-panel{position:relative;max-width:680px;margin:auto}
-#goban{display:block;width:100%;border-radius:10px}
+#goban{display:block;width:100%;filter:drop-shadow(0 5px 5px #34231133)}
+#board-panel.solid text{transform-box:fill-box;transform-origin:center;transform:rotate(calc(-1 * var(--angle)))}
+#board-panel.solid.orbit{touch-action:none;user-select:none;-webkit-user-select:none}
+#board-panel.solid.orbit,#board-panel.solid.orbit svg{cursor:grab}
+#board-panel.solid.dragging,#board-panel.solid.dragging svg{cursor:grabbing}
 #board-panel.solid{container-type:inline-size;overflow:hidden;border-radius:10px}
 #board-panel.solid svg{position:absolute;left:50%;top:var(--origin);width:var(--width);max-width:none;
  transform-origin:0 0;transform:perspective(var(--distance)) rotateX(var(--tilt)) rotate(var(--angle)) translate(-50%,-50%)}
 #camera{display:flex;justify-content:center;gap:6px;margin-bottom:9px}
-#camera button{padding:6px 12px;font-size:14px}
+#camera button{touch-action:manipulation;padding:6px 12px;font-size:14px}
 #camera button[aria-pressed=true]{background:#184d40;color:white}
 #board-mode[aria-pressed=true]{background:#184d40;color:white}
 svg text{font:500 13px system-ui;fill:#513622}
@@ -300,7 +304,7 @@ header div{min-width:min(160px,100%)}
 <div class="workspace">
 <div class="position">
 <div id="camera" role="group" aria-label="3D camera" hidden>
-<button id="rotate-board" title="Rotate clockwise by 90 degrees">↻ Rotate</button>
+<button id="orbit" aria-pressed="false" title="Drag to orbit the camera, or hold Alt and drag while playing">Orbit</button>
 <button id="view-top" aria-pressed="false">Top</button>
 <button id="view-tilted" aria-pressed="true">Tilted</button>
 </div>
@@ -1314,18 +1318,64 @@ header div{min-width:min(160px,100%)}
     drawGame();
   };
 
-  let rotation = 0, tilted = true, camera;
-  function changeView(nextRotation,nextTilt) {
-    rotation = nextRotation;
-    tilted = nextTilt;
-    $("#view-top").setAttribute("aria-pressed",!tilted);
-    $("#view-tilted").setAttribute("aria-pressed",tilted);
-    renderer.position = null;
-    drawGame();
+  const boardPanel=$("#board-panel"), orbitButton=$("#orbit");
+  let angle=0, tilt=.715, aspect=.84, camera, drag=null, orbitFrame=0, cameraGesture=false;
+  function setOrbit(enabled) {
+    boardPanel.classList.toggle("orbit",enabled);
+    orbitButton.setAttribute("aria-pressed",enabled);
+    orbitButton.textContent=enabled ? "Done orbiting" : "Orbit";
+    ghost.remove();
   }
-  $("#rotate-board").onclick = ()=>changeView((rotation+1)%4,tilted);
-  $("#view-top").onclick = ()=>changeView(rotation,false);
-  $("#view-tilted").onclick = ()=>changeView(rotation,true);
+  orbitButton.onclick=()=>setOrbit(!boardPanel.classList.contains("orbit"));
+
+  function paintCamera() {
+    orbitFrame=0;
+    if (!solid) return;
+    $("#view-top").setAttribute("aria-pressed",tilt===0 && angle===0);
+    $("#view-tilted").setAttribute("aria-pressed",tilt===.715 && angle===0);
+    renderer.position=null;
+    drawSolid(current().board,game.w,game.h,camera.width,camera.length);
+  }
+  function preset(pitch) {
+    setOrbit(false);
+    angle=0;
+    tilt=pitch;
+    aspect=pitch ? .84 : 1;
+    paintCamera();
+  }
+  $("#view-top").onclick=()=>preset(0);
+  $("#view-tilted").onclick=()=>preset(.715);
+
+  function orbiting(event) {
+    return solid && (drag || event.altKey || boardPanel.classList.contains("orbit"));
+  }
+  // Prevent native fling gestures from consuming the next tap after orbiting.
+  boardPanel.addEventListener("touchmove",event=>{
+    if (solid && drag && event.cancelable) event.preventDefault();
+  },{passive:false});
+  boardPanel.onpointerdown=event=>{
+    if (drag || !event.isPrimary || event.button!==0) return;
+    cameraGesture=orbiting(event);
+    if (!cameraGesture) return;
+    event.preventDefault();
+    ghost.remove();
+    // Capture on the panel so the release click never targets the playable SVG.
+    boardPanel.setPointerCapture(event.pointerId);
+    boardPanel.classList.add("dragging");
+    drag={id:event.pointerId,x:event.clientX,y:event.clientY,angle,tilt,
+          scale:Math.PI/boardPanel.clientWidth};
+  };
+  boardPanel.onpointermove=event=>{
+    if (drag?.id!==event.pointerId) return;
+    angle=drag.angle+(event.clientX-drag.x)*drag.scale;
+    tilt=Math.max(0,Math.min(1.12,drag.tilt+(event.clientY-drag.y)*drag.scale*.65));
+    if (!orbitFrame) orbitFrame=requestAnimationFrame(paintCamera);
+  };
+  boardPanel.onlostpointercapture=event=>{
+    if (drag?.id!==event.pointerId) return;
+    drag=null;
+    boardPanel.classList.remove("dragging");
+  };
 
   // Invert the perspective divide on the wooden face before undoing rotation.
   function unproject(event) {
@@ -1344,6 +1394,7 @@ header div{min-width:min(160px,100%)}
     return current().board.has(vertex) ? vertex : null;
   }
   boardView.onclick = event=>{
+    if (cameraGesture || orbiting(event)) return;
     const vertex = vertexAt(event);
     if (vertex) humanMove(vertex);
   };
@@ -1354,6 +1405,7 @@ header div{min-width:min(160px,100%)}
   ghost.setAttribute("pointer-events","none");
   boardView.onpointerleave = ()=>ghost.remove();
   boardView.onpointermove = event=>{
+    if (orbiting(event)) return ghost.remove();
     const v = vertexAt(event), {board,turn} = current();
     if (!v || board.get(v) || game.busy || opponent.value===turn || event.pointerType==="touch")
       return ghost.remove();
@@ -1368,15 +1420,22 @@ header div{min-width:min(160px,100%)}
   function drawSolid(board,w,h,width,length) {
     if (renderer.position===board) return;
     const {wasm,ptr}=renderer;
-    const angle=rotation*Math.PI/2, tilt=tilted ? .715 : 0;
-    const [across,along]=rotation%2 ? [length,width] : [width,length];
-    const distance=Math.max(across,along)*1.78, depth=Math.min(across,along)*.067;
-    const near=distance-along/2*Math.sin(tilt), far=2*distance-near;
-    const padding=across*.023;
-    const span=across*distance/near+2*padding;
-    const origin=padding+along/2*Math.cos(tilt)*distance/far;
-    const height=origin+padding+(along/2*Math.cos(tilt)+depth*Math.sin(tilt))*
-      distance/(near+depth*Math.cos(tilt));
+    // Fit all eight projected corners without resizing the viewport mid-drag.
+    const distance=Math.max(width,length)*1.78, depth=Math.min(width,length)*.067;
+    const c=Math.cos(angle), s=Math.sin(angle), ct=Math.cos(tilt), st=Math.sin(tilt);
+    let halfWidth=0, top=0, bottom=0;
+    for (const x of [-width/2,width/2]) for (const z of [-length/2,length/2]) {
+      const along=x*s+z*c;
+      for (const y of [0,-depth]) {
+        const factor=distance/(distance-along*st-y*ct);
+        const projected=(along*ct-y*st)*factor;
+        halfWidth=Math.max(halfWidth,Math.abs(x*c-z*s)*factor);
+        top=Math.min(top,projected);
+        bottom=Math.max(bottom,projected);
+      }
+    }
+    const span=1.065*Math.max(2*halfWidth,(bottom-top)/aspect);
+    const height=span*aspect, origin=(height-top-bottom)/2;
     camera={span,height,origin,distance,tilt,angle,width,length};
     const style=boardView.style;
     style.setProperty("--origin",100*origin/height+"%");
@@ -1567,6 +1626,7 @@ header div{min-width:min(160px,100%)}
     };
     svg.replaceChildren();
     $("#camera").hidden = !solid;
+    if (!solid && boardPanel.classList.contains("orbit")) setOrbit(false);
     canvas.hidden = !solid;
     $("#board-panel").classList.toggle("solid",solid);
     svg.setAttribute("preserveAspectRatio",solid?"none":"xMidYMid meet");
@@ -1585,12 +1645,6 @@ header div{min-width:min(160px,100%)}
         stroke:board.get(last)===1?"white":"black","stroke-width":0.8});
     }
     drawLayers(el,g,margin,plans);
-    if (solid && rotation) {
-      for (const label of svg.querySelectorAll("text")) {
-        const {x,y,width,height}=label.getBBox();
-        label.setAttribute("transform",`rotate(${-90*rotation} ${x+width/2} ${y+height/2})`);
-      }
-    }
   }
 
   function drawGame() {

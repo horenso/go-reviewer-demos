@@ -27,16 +27,7 @@ static const char *fragment =
     "float noise(float t){return mix(hash(floor(t)),hash(floor(t)+1.),smoothstep(0.,1.,fract(t)));}"
     "void main(){"
     " mat2 rot=mat2(turn.x,turn.y,-turn.y,turn.x);"
-    " if(kind==3){"
-    "   vec2 q=(uv-.5)*100.;"
-    "   vec2 t=rot*q;"
-    "   float u=t.x+.06*sin(t.y*.6+t.x*.3)+.018*noise(t.y);"
-    "   float seam=smoothstep(.47,.5,abs(fract(u*.31)-.5));"
-    "   float grain=.14*noise(u*12.)+.09*noise(u*41.)+.08*noise(u*2.)-.11*seam;"
-    "   vec2 edge=max(abs(q)-size*.5,0.);"
-    "   float shade=.29+.71*smoothstep(0.,1.4,length(edge));"
-    "   color=vec4((vec3(.17,.145,.12)+grain+.058*(noise(81.*t.y+noise(43.*t.x)*74.)-.5))*shade,1.);"
-    " } else if(kind==0){"
+    " if(kind==0){"
     "   vec2 q=p.xz*size;"
     "   float u=q.x+.07*sin(q.y*.48+q.x*.7)+.03*sin(q.y*.91+q.x)+.009*noise(q.y);"
     "   if(n.y<.5) u=p.y*size.x*.1+.04*sin(q.x*.74)+.05*noise(q.x*.47);"
@@ -89,6 +80,8 @@ EMSCRIPTEN_KEEPALIVE signed char *initialize(void) {
     EmscriptenWebGLContextAttributes attrs;
     emscripten_webgl_init_context_attributes(&attrs);
     attrs.majorVersion = 2;
+    attrs.alpha = true;
+    attrs.antialias = true;
     attrs.preserveDrawingBuffer = true;
     EMSCRIPTEN_WEBGL_CONTEXT_HANDLE ctx = emscripten_webgl_create_context("#goban", &attrs);
     if (ctx <= 0 || emscripten_webgl_make_context_current(ctx) != EMSCRIPTEN_RESULT_SUCCESS) return NULL;
@@ -127,7 +120,6 @@ EMSCRIPTEN_KEEPALIVE void render(int w, int h, int pixelsX, int pixelsY, float m
     SetShaderValue(surface,sizeLoc,(float[]){width,length},SHADER_UNIFORM_VEC2);
     float c=cosf(angle), s=sinf(angle);
     SetShaderValue(surface,lightLoc,(float[]){c,s},SHADER_UNIFORM_VEC2);
-    draw(shadow,(Vector3){0,-depth-.002f,0},(Vector3){100,1,100},3);
     draw(body,(Vector3){0,-depth/2,0},(Vector3){width,depth,length},0);
     for (int i=0;i<w*h;i++) {
         if (!cells[i]) continue;

@@ -59,19 +59,56 @@ def check(url):
 
         assert red(4, 4) < 100 and red(4.5, 4.5) > 180
         assert red(0, 0) > 180 and red(1, 0) < 100
+        assert page.locator("#goban").evaluate("""canvas=>{
+            const gl=canvas.getContext('webgl2'), pixel=new Uint8Array(4);
+            gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+            return gl.getContextAttributes().antialias && pixel[3]===0;
+        }""")
+
+        def alt_drag(dx, dy):
+            x, y = screen_point(4, 4)
+            page.mouse.move(x, y)
+            page.keyboard.down("Alt")
+            page.mouse.down()
+            page.mouse.move(x+dx, y+dy, steps=3)
+            page.keyboard.up("Alt")  # Releasing Alt first must not play a move.
+            page.mouse.up()
+
         for view in ["top", "tilted"]:
             page.click("#view-"+view)
-            for _ in range(4):
-                page.click("#rotate-board")
+            for dx in [65, 87, 120, 83]:
+                before = point(7, 2)
+                alt_drag(dx, 0)
+                assert point(7, 2) != before
+                assert page.input_value("#sgf-slider") == "0"
                 assert red(0, 0) > 180 and red(1, 0) < 100
                 assert red(8, 8) < 145 and red(7.5, 7.5) > 160
                 aim(7, 2)
                 assert board.locator('circle[opacity][cx="246"][cy="91"]').count() == 1
+
+        page.click("#view-tilted")
+        page.tap("#orbit")
+        play(4, 4)
+        touch = page.context.new_cdp_session(page)
+        x, y = screen_point(4, 4)
+        for event, points in [("touchStart", [dict(x=x, y=y)]),
+                              ("touchMove", [dict(x=x+55, y=y-42)]),
+                              ("touchEnd", [])]:
+            touch.send("Input.dispatchTouchEvent", dict(type=event, touchPoints=points))
+        page.wait_for_function("""()=>{
+            const style=document.querySelector('#sgf-board').style;
+            return parseFloat(style.getPropertyValue('--angle'))>.1 &&
+                   parseFloat(style.getPropertyValue('--tilt'))<.65;
+        }""", timeout=4000)
+        touch.detach()
+        page.tap("#orbit")
+        page.wait_for_selector('#orbit[aria-pressed=false]', timeout=2500)
+        assert page.input_value("#sgf-slider") == "0"
         aim(0, 1)
         assert board.locator("circle[opacity]").count() == 1
         play(0, 1)  # Capture White in the upper left.
         assert red(0, 0) < 140 and red(0, 1) < 100
-        page.click("#rotate-board")
+        alt_drag(-95, 15)
         play(8, 8)
         assert red(8, 8) > 180
         page.click("#sgf-back")
