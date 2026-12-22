@@ -1367,7 +1367,7 @@ header div{min-width:min(160px,100%)}
   };
   boardPanel.onpointermove=event=>{
     if (drag?.id!==event.pointerId) return;
-    angle=drag.angle+(event.clientX-drag.x)*drag.scale;
+    angle=drag.angle-(event.clientX-drag.x)*drag.scale;
     tilt=Math.max(0,Math.min(1.12,drag.tilt-(event.clientY-drag.y)*drag.scale*.65));
     if (!orbitFrame) orbitFrame=requestAnimationFrame(paintCamera);
   };

@@ -66,6 +66,7 @@ def check(url):
         }""")
 
         def alt_drag(dx, dy):
+            before = board.evaluate("el => parseFloat(el.style.getPropertyValue('--angle'))")
             x, y = screen_point(4, 4)
             page.mouse.move(x, y)
             page.keyboard.down("Alt")
@@ -73,6 +74,11 @@ def check(url):
             page.mouse.move(x+dx, y+dy, steps=3)
             page.keyboard.up("Alt")  # Releasing Alt first must not play a move.
             page.mouse.up()
+            if dx:
+                page.wait_for_function("""([before,dx])=>{
+                    const style=document.querySelector('#sgf-board').style;
+                    return (parseFloat(style.getPropertyValue('--angle'))-before)*dx<0;
+                }""", arg=[before, dx], timeout=3000)
 
         # The ring is part of the WebGL stone. Its center stays unpainted,
         # and a pass removes only the ring, without removing the stone.
@@ -146,7 +152,7 @@ def check(url):
             touch.send("Input.dispatchTouchEvent", dict(type=event, touchPoints=points))
         page.wait_for_function("""()=>{
             const style=document.querySelector('#sgf-board').style;
-            return parseFloat(style.getPropertyValue('--angle'))>.1 &&
+            return parseFloat(style.getPropertyValue('--angle'))<-.1 &&
                    parseFloat(style.getPropertyValue('--tilt'))<.65;
         }""", timeout=4000)
         touch.detach()
