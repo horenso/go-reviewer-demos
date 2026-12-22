@@ -52,7 +52,7 @@ header button{flex:none}
 .step{margin:10px 0;font-variant-numeric:tabular-nums}
 .step button{font-size:20px;line-height:1}
 #sgf-count{font-size:13px}
-#sgf-board{display:block;width:100%;-webkit-tap-highlight-color:transparent}
+#sgf-board{display:block;width:100%;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 #board-panel{position:relative;max-width:680px;margin:auto}
 #goban{display:block;width:100%;filter:drop-shadow(0 5px 5px #34231133)}
 #board-panel.solid text{transform-box:fill-box;transform-origin:center;transform:rotate(calc(-1 * var(--angle)))}
@@ -1368,7 +1368,7 @@ header div{min-width:min(160px,100%)}
   boardPanel.onpointermove=event=>{
     if (drag?.id!==event.pointerId) return;
     angle=drag.angle+(event.clientX-drag.x)*drag.scale;
-    tilt=Math.max(0,Math.min(1.12,drag.tilt+(event.clientY-drag.y)*drag.scale*.65));
+    tilt=Math.max(0,Math.min(1.12,drag.tilt-(event.clientY-drag.y)*drag.scale*.65));
     if (!orbitFrame) orbitFrame=requestAnimationFrame(paintCamera);
   };
   boardPanel.onlostpointercapture=event=>{
@@ -1633,11 +1633,13 @@ header div{min-width:min(160px,100%)}
     if (solid) drawSolid(board,w,h,width,height);
     else el("rect", { width, height, rx: 14, fill: "#edc58b" });
     const plans=direction(el,g,margin);
-    if (!solid) drawFlat(el,board,w,h,width,height);
-    for (let x=0;x<w;x++)
-      el("text",{x:margin+x*g,y:17,"text-anchor":"middle"},"ABCDEFGHJKLMNOPQRST"[x]);
-    for (let y=0;y<h;y++)
-      el("text",{x:17,y:margin+y*g+4,"text-anchor":"middle"},String(h-y));
+    if (!solid) {
+      drawFlat(el,board,w,h,width,height);
+      for (let x=0;x<w;x++)
+        el("text",{x:margin+x*g,y:17,"text-anchor":"middle"},"ABCDEFGHJKLMNOPQRST"[x]);
+      for (let y=0;y<h;y++)
+        el("text",{x:17,y:margin+y*g+4,"text-anchor":"middle"},String(h-y));
+    }
     if (last) {
       const numbered=active("strength") || active("liberties");
       el("circle",{cx:margin+last[0]*g,cy:margin+last[1]*g-(numbered?9:0),

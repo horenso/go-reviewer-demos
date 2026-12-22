@@ -10,6 +10,34 @@ static Model body, stone, shadow;
 static Shader surface;
 static int kindLoc, sizeLoc, lightLoc;
 
+// Rasterize the two rows of labels once. Sampling them on the wood lets the
+// depth buffer hide the ink wherever a stone is closer to the camera.
+EM_JS(void, rasterizeLabels, (unsigned char *pixels, int tile), {
+    const canvas = document.createElement("canvas");
+    canvas.width = 32*tile;
+    canvas.height = 2*tile;
+    const ctx = canvas.getContext("2d");
+    ctx.font = "600 " + Math.round(.48*tile) + "px system-ui";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (let i=0; i<19; i++) {
+        ctx.fillText("ABCDEFGHJKLMNOPQRST"[i], (i+.5)*tile, tile*.5);
+        ctx.fillText(String(i+1), (i+.5)*tile, tile*1.5);
+    }
+    HEAPU8.set(ctx.getImageData(0,0,canvas.width,canvas.height).data, pixels);
+});
+
+static Texture2D coordinateTexture(void) {
+    const int tile = 64;
+    Image image = GenImageColor(32*tile,2*tile,BLANK);
+    rasterizeLabels(image.data,tile);
+    Texture2D texture = LoadTextureFromImage(image);
+    UnloadImage(image);
+    GenTextureMipmaps(&texture);
+    SetTextureFilter(texture,TEXTURE_FILTER_TRILINEAR);
+    return texture;
+}
+
 static const char *vertex =
     "#version 300 es\n"
     "in vec3 vertexPosition, vertexNormal; in vec2 vertexTexCoord; out vec2 uv;"
@@ -22,6 +50,7 @@ static const char *vertex =
 static const char *fragment =
     "#version 300 es\n"
     "precision highp float; in vec2 uv; in vec3 p,n; out vec4 color;"
+    "uniform sampler2D texture0;"
     "uniform vec2 size; uniform vec2 turn; uniform int kind;"
     "float hash(float t){return fract(sin(mod(t,4096.)*73.31)*4312.21);}"
     "float noise(float t){return mix(hash(floor(t)),hash(floor(t)+1.),smoothstep(0.,1.,fract(t)));}"
@@ -51,6 +80,18 @@ static const char *fragment =
     "       ink=max(ink,1.-smoothstep(.091-aa,.091+aa,star));"
     "     }"
     "     wood=mix(wood,vec3(.19,.12,.064),ink);"
+    // Express the fragment relative to the nearest label, keeping text upright.
+    "     vec2 cell=q+halfGrid;"
+    "     vec2 axis=round(cell);"
+    "     bool column=cell.y<-.31 && axis.x>=0. && axis.x<=2.*halfGrid.x;"
+    "     bool row=cell.x<-.31 && axis.y>=0. && axis.y<=2.*halfGrid.y;"
+    "     vec2 anchor=column?vec2(axis.x,-.636):vec2(-.636,axis.y);"
+    "     vec2 glyph=rot*(cell-anchor)/.82+.5;"
+    "     vec2 tile=column?vec2(axis.x,0.):vec2(2.*halfGrid.y-axis.y,1.);"
+    "     if((column || row) && all(lessThan(abs(glyph-.5),vec2(.48)))){"
+    "       float alpha=textureLod(texture0,(tile+glyph)/vec2(32.,2.),clamp(log2(aa*80.),0.,3.)).a;"
+    "       wood=mix(wood,vec3(.19,.12,.064),alpha);"
+    "     }"
     "   }"
     "   color=vec4(wood,1.);"
     " } else if(kind==2){"
@@ -94,6 +135,7 @@ EMSCRIPTEN_KEEPALIVE signed char *initialize(void) {
     lightLoc = GetShaderLocation(surface,"turn");
     sizeLoc = GetShaderLocation(surface,"size");
     body = model(GenMeshCube(1,1,1));
+    body.materials[0].maps[MATERIAL_MAP_DIFFUSE].texture = coordinateTexture();
     stone = model(GenMeshSphere(1,16,24));
     shadow = model(GenMeshPlane(1,1,1,1));
     return cells;

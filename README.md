@@ -56,10 +56,12 @@ on demand and needs WebGL 2. The checked-in JS and Wasm work on static
 hosting and with the native server.
 
 The viewer owns the position, rules, move tree and input. Both views use
-the same SVG coordinates for hit testing, labels and analysis. The 3D view
+the same SVG coordinates for hit testing and analysis. The 3D view
 fits that SVG to the projected board surface using the same perspective camera as Raylib.
-Select **Orbit** and drag horizontally to turn the camera or vertically to
-change its elevation. Select **Done orbiting** to resume play. On desktop,
+The renderer samples a texture of letters and numbers on the board surface
+so stones can obscure the coordinates at shallow angles.
+Select **Orbit** and drag horizontally to turn the camera. Drag down to
+raise the camera toward the top view, or up to lower it. Select **Done orbiting** to resume play. On desktop,
 Alt-drag works directly in play mode. **Top** and **Tilted** reset the camera
 and return to play. The controls preserve the game position.
 `board3d/board.c` uses Raylib meshes and rlgl with an Emscripten WebGL

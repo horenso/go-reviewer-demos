@@ -74,6 +74,37 @@ def check(url):
             page.keyboard.up("Alt")  # Releasing Alt first must not play a move.
             page.mouse.up()
 
+        # At a low angle, White on E9 should cover the ink of the E on
+        # the far edge. Sample the same projected patch before and after.
+        assert board.locator("text").count() == 0
+        alt_drag(0, -88)
+        page.wait_for_function("""()=>parseFloat(document.querySelector(
+            '#sgf-board').style.getPropertyValue('--tilt'))>1.08""", timeout=3000)
+
+        def letter_patch():
+            return page.locator("#goban").evaluate("""(canvas, [a,b])=>{
+                const rect=canvas.getBoundingClientRect();
+                const sx=canvas.width/rect.width, sy=canvas.height/rect.height;
+                const w=Math.round((b.x-a.x)*sx), h=Math.round((b.y-a.y)*sy);
+                const gl=canvas.getContext('webgl2'), pixels=new Uint8Array(4*w*h);
+                gl.readPixels(Math.round(a.x*sx), canvas.height-Math.round(b.y*sy),
+                              w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+                return [0,2].map(channel=>Array.from(pixels.filter((_,i)=>i%4===channel)));
+            }""", [point(3.86, -.78), point(4.14, -.50)])
+
+        ink, _ = letter_patch()
+        assert sum(v < 120 for v in ink) > len(ink)*.1
+        page.click("#pass")
+        play(4, 0)
+        covered, blue = letter_patch()
+        assert min(covered) > 160 and min(blue) > 160  # White stone, no ink or wood.
+        page.click("#sgf-back")
+        page.click("#sgf-back")
+        page.click("#view-tilted")
+        alt_drag(0, 55)
+        page.wait_for_function("""()=>parseFloat(document.querySelector(
+            '#sgf-board').style.getPropertyValue('--tilt'))<.5""", timeout=3000)
+
         for view in ["top", "tilted"]:
             page.click("#view-"+view)
             for dx in [65, 87, 120, 83]:
@@ -92,7 +123,7 @@ def check(url):
         touch = page.context.new_cdp_session(page)
         x, y = screen_point(4, 4)
         for event, points in [("touchStart", [dict(x=x, y=y)]),
-                              ("touchMove", [dict(x=x+55, y=y-42)]),
+                              ("touchMove", [dict(x=x+55, y=y+42)]),
                               ("touchEnd", [])]:
             touch.send("Input.dispatchTouchEvent", dict(type=event, touchPoints=points))
         page.wait_for_function("""()=>{
@@ -115,6 +146,7 @@ def check(url):
         assert red(8, 8) < 140
         page.click("#board-mode")
         assert page.is_hidden("#goban") and page.input_value("#sgf-slider") == "1"
+        assert board.locator("text").first.evaluate("el=>getComputedStyle(el).userSelect") == "none"
         board.tap()
         assert page.input_value("#sgf-slider") == "2"
         assert board.locator(".current-move").count() == 1
