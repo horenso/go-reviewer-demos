@@ -1320,6 +1320,21 @@ header div{min-width:min(160px,100%)}
 
   const boardPanel=$("#board-panel"), orbitButton=$("#orbit");
   let angle=0, tilt=.715, aspect=.84, camera, drag=null, orbitFrame=0, cameraGesture=false;
+  const orbitKey="go-reviewer-demos.orbit.v1";
+  try {
+    const saved=JSON.parse(localStorage.getItem(orbitKey));
+    if (Number.isFinite(saved?.angle) && Number.isFinite(saved.tilt) &&
+        saved.tilt>=0 && saved.tilt<=1.12 && [1,.84].includes(saved.aspect)) {
+      ({angle,tilt,aspect}=saved);
+    }
+  } catch {} // Keep the default view if storage is blocked or corrupted.
+
+  function saveOrbit() {
+    try {
+      localStorage.setItem(orbitKey,JSON.stringify({angle,tilt,aspect}));
+    } catch {} // Camera controls also work without persistent storage.
+  }
+
   function setOrbit(enabled) {
     boardPanel.classList.toggle("orbit",enabled);
     orbitButton.setAttribute("aria-pressed",enabled);
@@ -1331,8 +1346,6 @@ header div{min-width:min(160px,100%)}
   function paintCamera() {
     orbitFrame=0;
     if (!solid) return;
-    $("#view-top").setAttribute("aria-pressed",tilt===0 && angle===0);
-    $("#view-tilted").setAttribute("aria-pressed",tilt===.715 && angle===0);
     renderer.position=null;
     drawSolid(current().board,game.w,game.h,camera.width,camera.length);
   }
@@ -1341,6 +1354,7 @@ header div{min-width:min(160px,100%)}
     angle=0;
     tilt=pitch;
     aspect=pitch ? .84 : 1;
+    saveOrbit();
     paintCamera();
   }
   $("#view-top").onclick=()=>preset(0);
@@ -1373,6 +1387,7 @@ header div{min-width:min(160px,100%)}
   };
   boardPanel.onlostpointercapture=event=>{
     if (drag?.id!==event.pointerId) return;
+    if (angle!==drag.angle || tilt!==drag.tilt) saveOrbit();
     drag=null;
     boardPanel.classList.remove("dragging");
   };
@@ -1420,6 +1435,8 @@ header div{min-width:min(160px,100%)}
   function drawSolid(board,w,h,width,length,vertex=current().last,tone=renderer.tone) {
     const last=vertex ? vertex[1]*w+vertex[0] : -1;
     if (renderer.position===board && renderer.last===last && renderer.tone===tone) return;
+    $("#view-top").setAttribute("aria-pressed",tilt===0 && angle===0);
+    $("#view-tilted").setAttribute("aria-pressed",tilt===.715 && angle===0);
     const {wasm,ptr}=renderer;
     // Fit all eight projected corners without resizing the viewport mid-drag.
     const distance=Math.max(width,length)*1.78, depth=Math.min(width,length)*.067;

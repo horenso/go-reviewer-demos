@@ -12,11 +12,14 @@ def check(url):
         page.on("pageerror", lambda error: errors.append(error))
         page.on("console", lambda msg: errors.append(msg.text) if "WebGL: INVALID" in msg.text else None)
         page.goto(url, wait_until="networkidle")
-        page.set_input_files("#sgf-file", dict(name="test.sgf", mimeType="text/plain",
-                                               buffer=b"(;SZ[9]AB[ba]AW[aa])"))
-        page.select_option("#engine", "off")
-        page.click("#board-mode")
-        page.wait_for_selector("#goban:visible")
+        def open_board():
+            page.set_input_files("#sgf-file", dict(name="test.sgf", mimeType="text/plain",
+                                                   buffer=b"(;SZ[9]AB[ba]AW[aa])"))
+            page.select_option("#engine", "off")
+            page.click("#board-mode")
+            page.wait_for_selector("#goban:visible")
+
+        open_board()
         board = page.locator("#sgf-board")
 
         def point(x, y):
@@ -178,6 +181,25 @@ def check(url):
         assert page.input_value("#sgf-slider") == "2"
         assert board.locator(".current-move").count() == 1
         assert board.evaluate("el => getComputedStyle(el).webkitTapHighlightColor") == "rgba(0, 0, 0, 0)"
+        # A custom orbit and a preset should both survive reopening the viewer.
+        def view():
+            return board.evaluate("""el=>['--angle','--tilt','--width','--origin']
+                .map(key=>el.style.getPropertyValue(key))""")
+
+        page.click("#board-mode")
+        custom = view()
+        page.reload(wait_until="networkidle")
+        open_board()
+        assert view() == custom
+        assert page.get_attribute("#orbit", "aria-pressed") == "false"
+        assert not page.locator("#camera [aria-pressed=true]").count()
+        page.click("#view-top")
+        top = view()
+        assert top != custom
+        page.reload(wait_until="networkidle")
+        open_board()
+        assert view() == top
+        assert page.get_attribute("#view-top", "aria-pressed") == "true"
         assert not errors, errors
         browser.close()
 
