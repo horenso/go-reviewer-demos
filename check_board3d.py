@@ -7,7 +7,7 @@ def check(url):
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path="/usr/bin/chromium",
                                      args=["--enable-unsafe-swiftshader"])
-        page = browser.new_page(viewport={"width": 390, "height": 850})
+        page = browser.new_page(has_touch=True, is_mobile=True, viewport={"width": 390, "height": 850})
         errors = []
         page.on("pageerror", lambda error: errors.append(error))
         page.on("console", lambda msg: errors.append(msg.text) if "WebGL: INVALID" in msg.text else None)
@@ -34,15 +34,16 @@ def check(url):
                 return {x:r.x+r.width/2-c.x,y:r.y+r.height/2-c.y};
             }""", [x,y])
 
-        def aim(x, y):
+        def screen_point(x, y):
             rect = page.locator("#goban").bounding_box()
             pos = point(x, y)
-            page.mouse.move(rect["x"]+pos["x"], rect["y"]+pos["y"])
+            return rect["x"]+pos["x"], rect["y"]+pos["y"]
+
+        def aim(x, y):
+            page.mouse.move(*screen_point(x, y))
 
         def play(x, y):
-            aim(x, y)
-            page.mouse.down()
-            page.mouse.up()
+            page.touchscreen.tap(*screen_point(x, y))
 
         def red(x, y):
             # Sample the WebGL color buffer under the corresponding SVG point.
@@ -77,6 +78,10 @@ def check(url):
         assert red(8, 8) < 140
         page.click("#board-mode")
         assert page.is_hidden("#goban") and page.input_value("#sgf-slider") == "1"
+        board.tap()
+        assert page.input_value("#sgf-slider") == "2"
+        assert board.locator(".current-move").count() == 1
+        assert board.evaluate("el => getComputedStyle(el).webkitTapHighlightColor") == "rgba(0, 0, 0, 0)"
         assert not errors, errors
         browser.close()
 
